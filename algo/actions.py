@@ -98,6 +98,18 @@ def frontier_cells(belief: BeliefState) -> Set[Cell]:
     return fron
 
 
+def explore_premise_alive(belief: BeliefState, cell: Cell) -> bool:
+    """Explore 目标的信息前提：目标格仍有未观测邻接墙槽（站上扫描后信息量必增）。
+
+    frontier_cells 的 O(1) 单格版（同一槽位判据，逐格循环的提前退出）；执行器
+    D6 重决策（失效即重选）逐步检测用。Pick/Deliver 的前提（已识别/已定位）
+    为不可逆事实，恒成立——调用方只需对 Explore 索引调用。
+    """
+    ledger = belief.ledger
+    x, y = cell
+    return any(ledger.wall_value(x, y, d) == W_UNKNOWN for d in ("S", "W", "N", "E"))
+
+
 def legal_mask(belief: BeliefState, frontier_only: bool = False,
                fallback_unvisited: bool = False) -> np.ndarray:
     """当前信念下的合法选项掩码 (259,) bool。

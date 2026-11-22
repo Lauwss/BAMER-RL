@@ -62,7 +62,7 @@ def run_arm(cfg: TrainConfig, checkpoint: str, seeds, mode: str) -> dict:
 
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range,
                          scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel)
-    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan)
+    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan, redecide=cfg.d6_redecide)
 
     def factory():
         return BamerEnv(

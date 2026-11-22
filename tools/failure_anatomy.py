@@ -273,7 +273,7 @@ def eval_run(run_dir, checkpoint, n_seeds, max_steps, seed_base, render_n, out_d
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range,
                          scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel,
                          use_dir=cfg.dir_channel)
-    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan)
+    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan, redecide=cfg.d6_redecide)
 
     from bamer_env.env import BamerEnv
     from bamer_mouse.lidar import LidarSpec

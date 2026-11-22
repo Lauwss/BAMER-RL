@@ -2,6 +2,57 @@
 
 > 契约（M2.6）冻结后的任何语义变更须先经用户确认，再记入本文件并同步单测。
 
+## 2026-11-23 — D6 重决策（失效即重选）实现：`d6_redecide` 门控（默认关逐位不变）——Explore 前沿前提途中失效 → 立即中止交还高层重选
+
+背景：repeat 解剖定论 repeat=两病叠加（frontier 期 0.619 占 74% + 盲区环绕期
+0.994 占 26%），前沿期主导来源=代价不对称 ×2.6 + 自锁 P(B|B)=0.63，即**目标
+排序病**；P1 信息加权寻路 A/B 无效果（每步全扫已内联顺路收割，往返=目标排序
+问题），dir_channel 不转正（瓶颈在使用/决策侧而非特征侧）。文献核实：frontier
+贪心振荡是文档化通病（Yamauchi 1997 起的决策层问题），解药族=目标层排序/
+commitment/option 中断（Sutton & Precup SMDP 中断语义；Go-Explore derailment
+对应盲区环绕病）。关键缺口：现行"不可达中止"在无噪声设定下**中途不可触发**
+（规划只走已探明开放边界，开放事实不翻转）——Explore 目标的前沿前提被顺路
+扫描消掉（目标格槽位全被沿途雷达揭示）时，v1 仍 commit-until-done 走到已死
+目标格再重选，往返浪费无任何信号。
+
+### 改动
+
+- `actions.explore_premise_alive(belief, cell)`：Explore 目标信息前提的 O(1)
+  单格判据（目标格有未观测邻接墙槽），与 `frontier_cells` 同一槽位语义（同源
+  不重实现，防"不同掩码评估"伪影重演）；
+- `executor.py`：`Executor(redecide=False)` + `OptionResult.invalidated`。run()
+  内 watch = redecide ∧ Explore ∧ option 开始时前提成立；逐步循环顶检测前提，
+  死亡 → 中止交还高层（steps ≥ 1，区别于不可达 steps=0；到达判定在观测后先
+  行，不受影响）。**范围界定**：仅"开始时带前提"的目标——frontier 空回退 /
+  宽掩码下的零槽位目标（踩格识别语义）不检测，避免误杀；Pick/Deliver 前提
+  （已识别/已定位）不可逆恒不失效。检测 O(1)/步（4 槽位查询），相对逐步
+  1024 态 BFS 可忽略；门关时 watch 短路零开销；
+- `trainer.py`：`d6_redecide: bool = False`（默认关 = 归档行为逐位不变）+
+  executor 传参；options.csv 新列 `invalidated`（与 aborted 分列，失败归因
+  可分型；仅影响新运行文件头，旧 CSV 不续写）；
+- 工具 8 处 Executor 构造（eval_breakdown / failure_anatomy / repeat_anatomy /
+  align / explore / intervene / veto_probe / tools/train.py）同步传
+  `redecide=cfg.d6_redecide`——评估/诊断与训练同语义；
+- 设计文档 §1.1 / §3.2 同步登记终止条件与门控例外。
+
+### 测试与回归
+
+- 新增 `test_executor_redecide_invalidate`：门关=归档行为（走到已死目标走满
+  3 步）；门开=进入 (1,0) 扫描揭示目标最后未知槽位 → 途中中止（steps=2、
+  未达目标、invalidated=True、aborted=False）；零槽位目标不误杀；Pick 免检；
+- 全量回归 **122/122 通过**（`python -I -X utf8 output/_tmp/run_pytest_shim.py`；
+  注：GBK 控制台下 3 个测试因打印 ↔/− 字符 UnicodeEncodeError，非语义问题，
+  -X utf8 消除）。
+
+### 预注册判据（A/B 待跑）
+
+臂 = dist_dilate 参考栈（归档 58% @1000 / 68% @1500，逐位复现已证）±
+`d6_redecide`，seed 0 / 160k options，held-out 100 seeds 同套件同种子逐 seed
+配对。主判据 = 成功率↑；机制判据 = repeat_ratio↓（尤其 frontier 相，
+repeat_anatomy 相分解对照）且 总步数不升（警惕 ε 在新增决策边界的重选噪声
+→ 振荡复发：重决策只对"前提死亡"触发，不重新排序存活目标，振荡风险结构性
+受限）；哨兵 = invalidated 份额与 τ 分布入档。
+
 ## 2026-11-22 — 送达奖励尺度消融定论：600 边际（deliver-fail 6→1 但成功率不显著）、1000 反噬显著（搜索超时 36→53%）——300 保留为默认
 
 背景：用户拍板测"显著增大送达奖励"（600/1000 双臂，其余同 dist_dilate 参考

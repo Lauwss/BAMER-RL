@@ -84,6 +84,18 @@ class TrainConfig:
     # 出候选集 → 贪心微步环结构性消除；ε 采样池同步收窄（与§改动2合并实现，
     # 两者在掩码实现下等价）。frontier 为空（可达区域完全观测）回退全可达集。
     frontier_mask: bool = False
+    # D6 重决策（2026-11-23，失效即重选；SMDP option 中断语义）：Explore 目标的
+    # 信息前提（目标格有未观测墙槽）在 option 执行途中被顺路扫描消掉时，立即
+    # 中止 option 交还高层重选，不再 commit-until-done 走向已死目标格。
+    # 动机：repeat 解剖定论前沿期往返占 repeat 的 74%（目标排序病，代价不对称
+    # ×2.6 + 自锁）；现行不可达中止在无噪声设定下中途不可触发（规划只走已探明
+    # 开放边界，开放事实不翻转），前提死亡无信号——重决策正是补这个信号。
+    # 文献对应：frontier 贪心振荡的决策层解药（Sutton/Precup option 中断），
+    # 与 dir_channel 的教训一致——瓶颈在使用/决策侧而非特征侧。
+    # 范围：仅 Explore；Pick/Deliver 前提（已识别/已定位）不可逆。frontier 空回退
+    # 或宽掩码下的零槽位目标开始时即无前提，不做失效检测（保护踩格识别语义）。
+    # 默认关 = 逐位不变（executor watch 短路）。
+    d6_redecide: bool = False
     # --- 感受野修复（2026-11-22 GPT 外部批评核实，均默认关 = 旧行为） ---
     # dist_channel：信念张量追加末通道 = BFS 距离场（belief.distance_field，账本
     # 纯派生、R1 合法）——Q 代价项 −τ/γ^τ 的主特征在目标格自身位置 RF-1 可读，
@@ -237,7 +249,7 @@ class Trainer:
                                   scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel,
                                   use_dir=cfg.dir_channel)
         self.executor = Executor(self.belief, max_option_steps=cfg.env_max_steps,
-                                 lazy_replan=cfg.lazy_replan)
+                                 lazy_replan=cfg.lazy_replan, redecide=cfg.d6_redecide)
         self.env: Optional[BamerEnv] = None
         self._fixed_maze = None    # maze_fixed 时的共享迷宫实例（懒构建）
         self.reward_fn: Callable = self._reward_full
@@ -489,6 +501,7 @@ class Trainer:
                 "stage": self.stage_name, "episode": self.episodes_done, "seed": seed,
                 "option": action, "tau": result.steps, "reward": reward,
                 "success": result.success, "aborted": result.aborted,
+                "invalidated": result.invalidated,
                 "terminated": result.terminated, "truncated": result.truncated,
                 "eps": round(self.agent.epsilon(), 4),
                 "loss": round(stats_rows[-1]["total_loss"], 5) if stats_rows else "",

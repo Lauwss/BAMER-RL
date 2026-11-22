@@ -5,7 +5,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from algo.actions import IDX_DELIVER, IDX_PICK, N_EXPLORE, explore_index, legal_mask
+from algo.actions import (IDX_DELIVER, IDX_PICK, N_EXPLORE, explore_index,
+                          explore_premise_alive, legal_mask)
 from algo.belief import W_FREE, W_WALL, BeliefState
 from algo.executor import Executor, bfs_path, bfs_path_weighted
 from bamer_env import BamerEnv, Maze
@@ -342,6 +343,51 @@ def test_weighted_executor_episode_smoke():
     print("[加权执行器冒烟] OK：λ=0.5 可达目标正常 / 远目标不可达中止（设计语义）")
 
 
+def test_executor_redecide_invalidate():
+    """D6 重决策（2026-11-23 失效即重选）：Explore 目标的前沿前提（未观测墙槽）
+    被顺路扫描消掉 → 途中中止交还高层重选。默认关 = 归档行为；零槽位目标
+    （frontier 空回退 / 宽掩码踩格语义）不误杀；Pick 不做失效检测。"""
+    def fixture():
+        maze = empty_maze(5)
+        env = _scan_env(maze, {"quyuan": (4, 4), "zhaojun": (3, 3)},
+                        {"chuguo": (0, 4), "xihan": (4, 3)}, 5)
+        obs, info = env.reset(seed=0)
+        belief = BeliefState(n=5)
+        belief.observe(obs, info)
+        return env, belief
+
+    # --- 门控关（归档行为）：走到已死目标也走满，逐位不变 ---
+    env, belief = fixture()
+    ex_off = Executor(belief)
+    idx = explore_index((2, 0), 5)
+    assert legal_mask(belief, frontier_only=True)[idx]      # 决策边界：frontier 合法
+    assert explore_premise_alive(belief, (2, 0))            # 前提成立（E 槽位未观测）
+    r_off = ex_off.run(env, idx)
+    assert r_off.success and r_off.steps == 3 and not r_off.invalidated
+    assert r_off.path == [(0, 0), (1, 0), (2, 0)]
+
+    # --- 门控开：进入 (1,0) 的扫描揭示目标最后未知槽位 → 途中中止（省掉死步） ---
+    env, belief = fixture()
+    ex_on = Executor(belief, redecide=True)
+    r_on = ex_on.run(env, explore_index((2, 0), 5))
+    assert r_on.invalidated and not r_on.success and not r_on.aborted
+    assert r_on.steps == r_off.steps - 1                    # 省掉走向已死目标的最后一段
+    assert r_on.path == [(0, 0), (1, 0)]                    # 未达目标即交还高层
+
+    # --- 零槽位目标（前提=可达/未到访）：不检测，照常完成（踩格语义保护） ---
+    # r_on 中止后 (1,0) 全部槽位已揭示且可达（重置+途中扫描覆盖）
+    assert not explore_premise_alive(belief, (1, 0))
+    r_zero = ex_on.run(env, explore_index((1, 0), 5))
+    assert r_zero.success and not r_zero.invalidated
+
+    # --- Pick 不做失效检测（前提"已识别"不可逆） ---
+    belief.machine_known["quyuan"] = (1, 0)                 # 白盒：制造已识别状态
+    assert legal_mask(belief)[IDX_PICK["quyuan"]]
+    r_pick = ex_on.run(env, IDX_PICK["quyuan"])
+    assert r_pick.success and not r_pick.invalidated
+    print("[D6 重决策] OK：前提失效途中中止 / 门关归档行为 / 零槽位不误杀 / Pick 免检")
+
+
 if __name__ == "__main__":
     test_bfs_turn_counting()
     test_bfs_detour()
@@ -352,4 +398,5 @@ if __name__ == "__main__":
     test_executor_step_accounting()
     test_weighted_path_handcheck()
     test_weighted_executor_episode_smoke()
+    test_executor_redecide_invalidate()
     print("\n执行器单测全部通过 [PASS]")
