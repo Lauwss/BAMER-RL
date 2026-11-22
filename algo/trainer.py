@@ -142,6 +142,12 @@ class TrainConfig:
     # 见 docs/ac_collapse_analysis.md。转正需用户确认（契约 D8 语义扩展）。
     shape_potential: bool = False
     shape_scale: float = 2000.0       # Φ∈[0,1] 全程拉势总量上限；2000 ≈ 2× 臂 B 每 bit 量级
+    # --- repeat 惩罚（2026-11-22 L1 降步数，用户选定路线，默认关） ---
+    # 落入已到访格的每个位移步额外 −repeat_penalty（episode 内路径依赖塑形，非势
+    # 函数：有意改变"同目标多路径"的排序偏好）。repeat/move 0.619（frontier 期占
+    # 移动 82%）是步数大头；此前 repeat 干预 null 的机制前提（blindspot 主导上限）
+    # 已被 fallback_unvisited 修复解除。默认 0 = 逐位不变。
+    repeat_penalty: float = 0.0
     # --- 送达奖励尺度（2026-11-22 消融，用户拍板 600/1000 双臂）：D8 里程碑
     # "首次送达 +300/台" 的参数化。300 = 归档契约行为逐位不变；600/1000 检验
     # "派送激励"假设——预注册判据 = deliver-fail↓ 且 总步数/超时不升（警惕
@@ -170,6 +176,8 @@ class TrainConfig:
             raise ValueError(f"shape_potential=True 时 shape_scale 须 >0，得到 {self.shape_scale!r}")
         if self.learn_every < 1:
             raise ValueError(f"learn_every 须 >=1，得到 {self.learn_every!r}")
+        if self.repeat_penalty < 0:
+            raise ValueError(f"repeat_penalty 须 >=0，得到 {self.repeat_penalty!r}")
         if self.maze_fixed not in (None, "official", "generated"):
             raise ValueError(f"maze_fixed 仅支持 None/'official'/'generated'，得到 {self.maze_fixed!r}")
 
@@ -466,7 +474,8 @@ class Trainer:
 
             result = self.executor.run(self.env, action)
             move_steps += max(len(result.path) - 1, 0)
-            repeat_moves += _repeat_moves(result.path, visited_before)
+            this_repeat = _repeat_moves(result.path, visited_before)
+            repeat_moves += this_repeat
             if self.agent.last_q_stats is not None:
                 q_rows.append(self.agent.last_q_stats)
             unknown_after = self.belief.ledger.unknown_count()
@@ -478,6 +487,12 @@ class Trainer:
             if cfg.shape_potential:
                 reward = self._shape_reward(reward, unknown_before, unknown_after,
                                             result.steps, result.terminated)
+            # repeat 惩罚（2026-11-22 L1 降步数，用户选定路线）：落入已到访格的每个
+            # 位移步额外 −repeat_penalty。episode 内路径依赖塑形（非势函数）——有意
+            # 改变"同目标多路径"的排序偏好；blindspot 修复后激励前提成立（91% 余量
+            # 可换效率）。默认 0 = 逐位不变。
+            if cfg.repeat_penalty > 0:
+                reward -= cfg.repeat_penalty * this_repeat
 
             self.agent.observe(s, action, reward, s2, result.steps,
                                result.terminated, mask, mask2, gt_south, gt_west)

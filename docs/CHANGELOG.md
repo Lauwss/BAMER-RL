@@ -2,6 +2,16 @@
 
 > 契约（M2.6）冻结后的任何语义变更须先经用户确认，再记入本文件并同步单测。
 
+## 2026-11-22 — 负结果登记：repeat 惩罚 −0.5/步 基本无效（L1 降步数路线止步）
+
+`repeat_penalty` 超参接入（`algo/trainer.py`，默认 0 逐位不变）+ funv 栈 rp05
+训练：统一套件总步数 848.3→836.7（−1.4%）、成功率 91→89%。机制归因：repeat
+主要是几何必然（frontier 在已探区深处，BFS 最短路径必穿已访格），惩罚不创造
+替代路径且信号与距离场共线——策略响应为挑近目标（option 数 65.5→68）总账
+持平。**降步数证据指向 L2 option 语义升级（frontier 聚类目标串，D6 契约变更
+待立项）**；repeat_penalty 门控留作 L2 落地后的对照工具。
+详见 [docs/rp05_20261122.md](rp05_20261122.md)。
+
 ## 2026-11-22 — **fallback_unvisited 转正（默认 True，用户确认）**
 
 `TrainConfig.fallback_unvisited` 默认 False→True（`algo/trainer.py`）：frontier 空
