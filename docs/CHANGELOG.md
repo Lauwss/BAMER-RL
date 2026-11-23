@@ -24,6 +24,47 @@ options.csv+episodes.csv 逐字节一致 / 与 ruleA 前 2000 option 逐字节�
 等价回归测试入 `tests/test_explore_rule.py`。ruleA/B 既有结果不受影响。
 全量单测过。
 
+## 2026-11-23 — Hybrid 臂负结果：stage0 规则引导预训练 + stage1 自由 Q = 83%/851 步——规则价值结构不迁移，Q 探索排序三连负（ruleB 平 / qrank 负 / hybrid 负）
+
+`stage0_rule`/`stage1_rule` 分 stage 探索规则门控（2026-11-23 Hybrid 臂，用户
+确认；默认 None 回落 explore_rule 逐位不变）：`_rule_now` 按 stage 解析
+（`algo/trainer.py` 训练循环两处掩码 + mini eval 同步，评估口径与当前 stage
+行为对齐）。验证：hybrid stage0 与 ruleA stage0 逐字节同轨迹（ep=398 /
+steps=552 / repeat=0.354 完全一致）——规则引导生效，且 stage1 起点与 ruleA
+完全相同（buffer 清空语义），对比极干净。
+统一套件 100 seeds：**83.0%**（对照自由栈 funv 91%、ruleA 100%）、总步数
+851.1（ruleA 465）、搜寻 801（ruleA 433）、派送 50.1（ruleA 31.9）。stage0
+规则引导出的价值结构在 stage1 放开动作空间后**不迁移**——自由 Q 靠 ε 反事实
+数据重新学出的排序仍劣于 nearest，且派送段也变差。
+结论收口：Q 探索排序**三连负**（ruleB 带宽内持平 / qrank 簇间 89%·847 步 /
+hybrid 迁移 83%·851 步）——探索排序确定性地交给规则（nearest ≡ nearest-cluster
+已逐位证明），RL 价值收缩在任务位（Pick/Deliver 时机）；步数优化的下一步是
+D6.1 执行器扫簇语义（结构性改动，非排序性改动）。
+
+## 2026-11-23 — D6.0 簇粒度落地（用户确认立项）：nearest 簇 ≡ nearest 点逐位等价 + Q 簇间排序负结果（89%/847 步）——D6.1 定向：执行器扫簇语义，Q 收缩为任务位
+
+`explore_granularity` 门控（"point"|"cluster"，默认 point 逐位不变）接入
+`legal_mask`/`TrainConfig`/训练循环/mini eval/评估链（`algo/actions.py`、
+`algo/trainer.py`、`algo/eval.py`、`tools/train.py`）。cluster = 前沿池收窄为
+每 8-连通簇一个锚点（簇内 BFS 最近成员，单源 BFS 复用，µs 级）；仅作用于
+前沿池——fallback 踩格保持点级（踩格识别语义 = 进格非扫簇）。
+不变量（单测锁死 + 端到端验证）：锚点 ∈ 其簇 / 划分完备 / 最近成员；全体
+单格簇时簇 ≡ 点；**nearest 簇锚点 ≡ nearest 点**（全局最近前沿格必为其簇
+锚点，含 tie）——短跑 8112 options 的 options.csv/episodes.csv 逐字节一致，
+即 armA_cluster_nearest ≡ armA_frontier_ruleA 本体，不再重复训练（配置留作
+D6.1 基座）。
+qrank 臂（cluster × Q 自由簇间排序，其余同 ruleA）**负结果**：统一套件
+89.0%（对照 100%）、总步数 847.1（对照 465）、搜寻 816（对照 433）；成功集
+口径 search 800 vs 451、repeat 0.647 vs 0.372、explored 70.3% vs 86.4%——Q
+给定簇间自由度后行为退化回自由排序水准（搜寻 816 ≈ 自由栈 849）。机制假说
+（待深挖）：簇间选择的长程差异超出当前输入特征的表达力（无簇大小/方向通道，
+RF 不可见簇形状）+ 锚点散射监督。seed 注记：成功率差 −11pp 在组合臂矩阵
+seed 极差 15pp 内，但步数差 +82% 远超噪声，方向判定成立。
+预登记判据兑现：qrank 显著差 → 采纳 nearest-cluster（≡ ruleA），**D6.1
+聚焦执行器扫簇语义**（选项终止从"到锚点格"改为"簇耗尽/不可达/τ 上限"，
+攻击 repeat 0.37 的回头路），Q 收缩为任务位（Pick/Deliver 时机）。全量单测
+过（19/19）。
+
 ## 2026-11-22 — 负结果登记：repeat 惩罚 −0.5/步 基本无效（L1 降步数路线止步）
 
 `repeat_penalty` 超参接入（`algo/trainer.py`，默认 0 逐位不变）+ funv 栈 rp05

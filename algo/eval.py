@@ -130,7 +130,8 @@ def omniscient_reference(scene: Scene) -> Optional[int]:
 def run_eval_episode(agent, env, belief: BeliefState, executor, seed: int,
                      max_steps: int, frontier_only: bool = False,
                      fallback_unvisited: bool = False,
-                     explore_rule: Optional[str] = None) -> EpisodeMetrics:
+                     explore_rule: Optional[str] = None,
+                     explore_granularity: str = "point") -> EpisodeMetrics:
     """贪心（ε=0）跑一条完整 episode，只统计不学习。"""
     obs, info = env.reset(seed=seed)
     belief.reset(env.scene.maze.n)
@@ -142,7 +143,8 @@ def run_eval_episode(agent, env, belief: BeliefState, executor, seed: int,
     abort_guard = 0
     while True:
         s = belief.tensor()
-        mask = _legal_mask_safe(belief, frontier_only, fallback_unvisited, explore_rule)
+        mask = _legal_mask_safe(belief, frontier_only, fallback_unvisited, explore_rule,
+                                explore_granularity)
         action = agent.act(s, mask, greedy=True)
         result = executor.run(env, action)
         options += 1
@@ -173,18 +175,21 @@ def run_eval_episode(agent, env, belief: BeliefState, executor, seed: int,
 
 def _legal_mask_safe(belief: BeliefState, frontier_only: bool = False,
                      fallback_unvisited: bool = False,
-                     explore_rule: Optional[str] = None):
+                     explore_rule: Optional[str] = None,
+                     explore_granularity: str = "point"):
     from .actions import legal_mask
     return legal_mask(belief, frontier_only=frontier_only,
                       fallback_unvisited=fallback_unvisited,
-                      explore_rule=explore_rule)
+                      explore_rule=explore_rule,
+                      explore_granularity=explore_granularity)
 
 
 def evaluate(agent, env_factory: Callable[[], object], seeds: Sequence[int],
              belief: BeliefState, executor, suite: str = "held-out",
              frontier_only: bool = False,
              fallback_unvisited: bool = False,
-             explore_rule: Optional[str] = None) -> EvalSummary:
+             explore_rule: Optional[str] = None,
+             explore_granularity: str = "point") -> EvalSummary:
     """固定 seed 套件评估（§7.2：held-out 随机套件 / 官方图套件分开报告）。"""
     metrics: List[EpisodeMetrics] = []
     for seed in seeds:

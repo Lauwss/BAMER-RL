@@ -98,6 +98,22 @@ class TrainConfig:
     # 搜寻 438 步 / 搜寻段 repeat 0.266，对学习策略 820 步 / 0.619。掩码级门控，
     # 256 Explore 语义不变（frontier_mask 同款模式）。
     explore_rule: Optional[str] = None
+    # explore_granularity（D6.0，2026-11-23 探索对象点→簇，用户确认立项）：
+    # "point" = 现状（默认，逐位不变）；"cluster" = 前沿池收窄为每 8-连通簇一个
+    # 锚点（簇内 BFS 最近成员），Q 在簇粒度排序 / explore_rule 选最近簇。
+    # 设计与判据见 docs（D6 立项）：点级 RL 排序无增益（ruleB 审计：带宽 p50=1 格、
+    # 有权时 44% 选最近、偏离不挣钱），簇间选择才有长程差异。仅作用于前沿池；
+    # D6.0 执行器语义不变（仍走到锚点格终止），D6.1 才引入扫簇终止条件。
+    explore_granularity: str = "point"
+    # stage0_rule / stage1_rule（2026-11-23 Hybrid 臂，用户确认）：分 stage 探索
+    # 规则覆写。None = 跟随 explore_rule（现状，逐位不变）；"nearest" 等 = 该
+    # stage 强制用该规则。测的问题（Hybrid 臂）：stage0 用规则引导出干净的任务位
+    # 价值结构后，stage1 回自由 Q——自由 Q 能否靠自己的反事实数据学会不劣于
+    # nearest 的探索排序（ruleB 是被规则锁着学的，未验证过这个）。完整 Hybrid
+    # 口径 = stage0_rule: nearest + stage1_rule: null + explore_rule: null（评估
+    # 侧也不开规则，与 stage1 行为对齐）。
+    stage0_rule: Optional[str] = None
+    stage1_rule: Optional[str] = None
     # --- 感受野修复（2026-11-22 GPT 外部批评核实，均默认关 = 旧行为） ---
     # dist_channel：信念张量追加末通道 = BFS 距离场（belief.distance_field，账本
     # 纯派生、R1 合法）——Q 代价项 −τ/γ^τ 的主特征在目标格自身位置 RF-1 可读，
@@ -186,6 +202,11 @@ class TrainConfig:
             raise ValueError(f"repeat_penalty 须 >=0，得到 {self.repeat_penalty!r}")
         if self.explore_rule not in (None, "nearest", "nearest_band"):
             raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'，得到 {self.explore_rule!r}")
+        if self.explore_granularity not in ("point", "cluster"):
+            raise ValueError(f"explore_granularity 仅支持 'point'/'cluster'，得到 {self.explore_granularity!r}")
+        for fld in (self.stage0_rule, self.stage1_rule):
+            if fld not in (None, "nearest", "nearest_band"):
+                raise ValueError(f"stage0_rule/stage1_rule 仅支持 None/'nearest'/'nearest_band'，得到 {fld!r}")
         if self.maze_fixed not in (None, "official", "generated"):
             raise ValueError(f"maze_fixed 仅支持 None/'official'/'generated'，得到 {self.maze_fixed!r}")
 
@@ -265,6 +286,9 @@ class Trainer:
         self.env: Optional[BamerEnv] = None
         self._fixed_maze = None    # maze_fixed 时的共享迷宫实例（懒构建）
         self.reward_fn: Callable = self._reward_full
+        # 当前 stage 生效的探索规则（Hybrid 分 stage 门控；__init__ 给默认，
+        # _run_stage 每 stage 重解析——显式传参点全部走这里，见 stage_rule()）
+        self._rule_now: Optional[str] = self.cfg.explore_rule
         self.stage_name = "full"
         self._stage_options_budget = 0
         self._last_ckpt_at = 0
@@ -410,6 +434,10 @@ class Trainer:
         self.reward_fn = {
             "full": self._reward_full, "search": self._reward_search,
             "entropy": self._reward_entropy}[stage["reward"]]
+        # 分 stage 探索规则（Hybrid 门控）：stage 覆写优先，None 回落 explore_rule。
+        # mini eval 走同一解析，保证评估口径与当前 stage 行为一致。
+        override = self.cfg.stage0_rule if stage_idx == 0 else self.cfg.stage1_rule
+        self._rule_now = self.cfg.explore_rule if override is None else override
         self.env = self._build_env(stage["env_curriculum"], stage["name"])
         self.monitor.log_stage(stage_idx, stage["name"])
         self.stage_options_done = 0
@@ -474,7 +502,8 @@ class Trainer:
             s = self.belief.tensor(use_traj=cfg.use_traj)
             mask = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
                               fallback_unvisited=cfg.fallback_unvisited,
-                              explore_rule=cfg.explore_rule)
+                              explore_rule=self._rule_now,
+                              explore_granularity=cfg.explore_granularity)
             action = self.agent.act(s, mask)
             unknown_before = self.belief.ledger.unknown_count()
             # 本 option 开始前的已访快照：executor 执行期间每步 observe 都会把
@@ -492,7 +521,8 @@ class Trainer:
             s2 = self.belief.tensor(use_traj=cfg.use_traj)
             mask2 = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
                                fallback_unvisited=cfg.fallback_unvisited,
-                               explore_rule=cfg.explore_rule)
+                               explore_rule=self._rule_now,
+                               explore_granularity=cfg.explore_granularity)
             reward = self.reward_fn(result, unknown_before, unknown_after)
             if cfg.shape_potential:
                 reward = self._shape_reward(reward, unknown_before, unknown_after,
@@ -579,7 +609,8 @@ class Trainer:
                            self.belief, self.executor, suite="mini",
                            frontier_only=self.cfg.frontier_mask,
                            fallback_unvisited=self.cfg.fallback_unvisited,
-                           explore_rule=self.cfg.explore_rule)
+                           explore_rule=self._rule_now,
+                           explore_granularity=self.cfg.explore_granularity)
         self.monitor.log_eval({
             "success_rate": summary.success_rate,
             "mean_total_steps": summary.mean_total_steps,

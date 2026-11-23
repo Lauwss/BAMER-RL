@@ -20,7 +20,7 @@ Deliver 合法性引入时序约束：终点未定位前 Deliver 非法，策略
 探索；无需终止动作——选择 Pick/Deliver 而非 Explore 本身就是"停止探索"。
 """
 from collections import deque
-from typing import Dict, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
@@ -168,9 +168,67 @@ def _rule_cells(belief: BeliefState, pool: Set[Cell], mode: str) -> Set[Cell]:
     raise ValueError(f"explore_rule 非法: {mode!r}")
 
 
+def _clusters(pool: Set[Cell]) -> List[Set[Cell]]:
+    """前沿池的 8-连通分量（D6.0，2026-11-23 探索对象点→簇）。
+
+    纯集合运算（与信念无关）：走廊口的连续前沿线自然成簇，单格簇 = 退化情形
+    （全体单格簇时簇粒度 ≡ 点粒度，见 test_explore_cluster 退化等价）。
+    """
+    remaining = set(pool)
+    comps: List[Set[Cell]] = []
+    while remaining:
+        seed = remaining.pop()
+        comp = {seed}
+        dq = deque([seed])
+        while dq:
+            x, y = dq.popleft()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    nb = (x + dx, y + dy)
+                    if nb in remaining:
+                        remaining.discard(nb)
+                        comp.add(nb)
+                        dq.append(nb)
+        comps.append(comp)
+    return comps
+
+
+def cluster_anchors(belief: BeliefState, pool: Set[Cell]) -> Dict[Cell, Set[Cell]]:
+    """前沿池的簇锚点表（D6.0）：{锚点格: 簇成员集}。
+
+    锚点 = 簇内 BFS 距离最近成员（tie 取 (x,y) 字典序），距离由一次单源 BFS
+    全给（_cell_dists 复用，µs 级）。锚点性质（test_explore_cluster 锁死）：
+    锚点 ∈ 其簇；簇划分 = pool 的 8-连通划分；全体单格簇时锚点表 ≡ pool 自身。
+    无可达成员的簇不产生锚点（与点级规则对不可达前沿的丢弃同义）；
+    pool 空/全不可达 → 空表（调用方保底，不收窄）。
+    不变量：nearest 簇锚点 ≡ nearest 点（全局最近前沿格必为其簇锚点）。
+    """
+    if not pool:
+        return {}
+    dists = _cell_dists(belief, pool)
+    if not dists:
+        return {}
+    anchors: Dict[Cell, Set[Cell]] = {}
+    for comp in _clusters(pool):
+        best: Optional[Tuple[Tuple[int, Cell], Cell]] = None
+        for c in comp:
+            d = dists.get(c)
+            if d is None:                           # 不可达成员不能当锚点
+                continue
+            key = (d, c)
+            if best is None or key < best[0]:
+                best = (key, c)
+        if best is not None:
+            anchors[best[1]] = comp
+    return anchors
+
+
 def legal_mask(belief: BeliefState, frontier_only: bool = False,
                fallback_unvisited: bool = False,
-               explore_rule: Optional[str] = None) -> np.ndarray:
+               explore_rule: Optional[str] = None,
+               explore_granularity: str = "point") -> np.ndarray:
     """当前信念下的合法选项掩码 (259,) bool。
 
     调用时机 = 决策边界（belief 已消费到当前步的 obs/info）。
@@ -185,9 +243,15 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
     未到访集为空（全覆盖）时回退全可达集，保证合法集非空。
     explore_rule（2026-11-23 降 repeat/步数，oracle 实证）：在上述池内再做规则
     收窄——"nearest" 单点 / "nearest_band" 1.5× 带宽。规则集空 = 不限制保底。
+    explore_granularity（D6.0，2026-11-23 探索对象点→簇，默认 point 逐位不变）：
+    "cluster" = 前沿池收窄为每 8-连通簇一个锚点（Q 在簇粒度排序/规则选最近簇）；
+    仅作用于前沿池——fallback 踩格保持点级（踩格识别的语义就是进格，非扫簇）；
+    frontier_only=False 时忽略（簇原料只来自前沿）。锚点集空 = 不收窄保底。
     合法集保证非空：机器鼠来路边界必然已探明无墙（每个到访格的入射开放
     边界由扫描揭示），Explore 回溯目标恒存在。
     """
+    if explore_granularity not in ("point", "cluster"):
+        raise ValueError(f"explore_granularity 仅支持 'point'/'cluster'，得到 {explore_granularity!r}")
     n = belief.n
     mask = np.zeros(N_OPTIONS, dtype=bool)
     reach = reachable_cells(belief, belief.cell)
@@ -197,6 +261,10 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
         fron.discard(belief.cell)
         if fron:                                    # 空 = 可达区域完全观测 → 回退
             reach = fron
+            if explore_granularity == "cluster":
+                anchors = cluster_anchors(belief, reach)
+                if anchors:                         # 全簇不可达的保底：维持点池
+                    reach = set(anchors)
         elif fallback_unvisited:
             unvisited = {c for c in reach if c not in belief.visited}
             if unvisited:                           # 仍有未踩格 → 踩格回退

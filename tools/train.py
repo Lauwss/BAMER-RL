@@ -82,7 +82,8 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
     summary = evaluate(agent, build_env_factory(cfg), seeds, belief, executor, suite="held-out",
                        frontier_only=cfg.frontier_mask,
                        fallback_unvisited=cfg.fallback_unvisited,
-                       explore_rule=cfg.explore_rule)
+                       explore_rule=cfg.explore_rule,
+                       explore_granularity=cfg.explore_granularity)
 
     # 逐 seed 场景复现（参照计算需要布点 GT：评估侧特权）
     from bamer_env.env import BamerEnv
