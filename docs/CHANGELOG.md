@@ -24,6 +24,18 @@ options.csv+episodes.csv 逐字节一致 / 与 ruleA 前 2000 option 逐字节�
 等价回归测试入 `tests/test_explore_rule.py`。ruleA/B 既有结果不受影响。
 全量单测过。
 
+## 2026-11-23 — **explore_rule 转正（默认 "nearest"，用户确认）**
+
+`TrainConfig.explore_rule` 默认 None→"nearest"（`algo/trainer.py`）：最近前沿
+单点规则成为所有新训练的默认探索排序。证据链：oracle 探针（100%/438 步/
+repeat 0.266）+ 训练侧 ruleA（100%/465 步 vs 自由栈 60%）+ 排序 RL 三连负
+（ruleB 带宽内持平 / qrank 簇间 89%·847 / hybrid 迁移 83%·851）+ D6.1 扫簇
+证伪"决策粒度"假说——空间排序确定性地归规则。**复现转正前旧行为（自由
+排序）须显式 `explore_rule: null`**；不含该键的历史配置重跑走新默认
+（fallback_unvisited 转正同模式）；stage0_rule/stage1_rule（Hybrid 门控）
+None 时回落本默认。`legal_mask` 低层函数默认保持 None（所有调用点显式
+传参）。全量单测过。
+
 ## 2026-11-23 — D6.1 扫簇执行语义负结果：搜寻 451→663、repeat 0.372→0.469（反升）——"回头路源于决策粒度"假设证伪，全局逐步重评估本身即高效率来源
 
 `cluster_sweep` 门控（默认关逐位不变，`algo/executor.py` + TrainConfig + 管线）：

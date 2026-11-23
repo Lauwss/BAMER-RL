@@ -92,12 +92,17 @@ class TrainConfig:
     # docs/funv_train_20261122.md）。复现 2026-11-22 前旧行为须显式
     # fallback_unvisited: false。
     fallback_unvisited: bool = True
-    # explore_rule（2026-11-23 降 repeat/步数，oracle 探针实证可达域后引入）：
-    # None = 学习策略自由排序（现状）；"nearest" = 最近前沿单点；"nearest_band" =
-    # 最近前沿 1.5× 带宽集（Q 保留带宽内排序权）。oracle：nearest 规则 100% 成功 /
-    # 搜寻 438 步 / 搜寻段 repeat 0.266，对学习策略 820 步 / 0.619。掩码级门控，
-    # 256 Explore 语义不变（frontier_mask 同款模式）。
-    explore_rule: Optional[str] = None
+    # explore_rule（2026-11-23 降 repeat/步数，oracle 探针实证可达域后引入；同日
+    # **转正默认 "nearest"，用户确认走契约流程**）："nearest" = 最近前沿单点（BFS
+    # 原语数 argmin，tie 取 (x,y) 字典序）；"nearest_band" = 1.5× 带宽集；None =
+    # 学习策略自由排序。oracle：nearest 规则 100% 成功 / 搜寻 438 步 / 搜寻段
+    # repeat 0.266，对学习策略 820 步 / 0.619；训练侧 ruleA 100%/465 步（对照自由
+    # 60%）。排序 RL 三连负（ruleB 带宽内持平 / qrank 簇间 89%·847 / hybrid 83%·851）
+    # ——空间排序确定性归规则。掩码级门控，256 Explore 语义不变（frontier_mask
+    # 同款模式）。**复现转正前旧行为（自由排序）须显式 `explore_rule: null`**；
+    # 不含该键的历史配置重跑走新默认（fallback_unvisited 转正同模式）。
+    # stage0_rule/stage1_rule（Hybrid 门控）None 时回落本默认。
+    explore_rule: Optional[str] = "nearest"
     # explore_granularity（D6.0，2026-11-23 探索对象点→簇，用户确认立项）：
     # "point" = 现状（默认，逐位不变）；"cluster" = 前沿池收窄为每 8-连通簇一个
     # 锚点（簇内 BFS 最近成员），Q 在簇粒度排序 / explore_rule 选最近簇。

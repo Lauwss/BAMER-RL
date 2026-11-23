@@ -14,13 +14,13 @@ from algo.trainer import TrainConfig, Trainer
 def tiny_cfg(out_dir, lazy_replan, scan_memo):
     """CPU 严格确定性下的最小预算配置（复用 test_trainer_smoke 压缩模式）。"""
     cfg = TrainConfig(
-        arm="C", stage0_options=0, stage1_options=150, max_episodes_per_stage=30,
+        arm="C", stage0_options=0, stage1_options=600, max_episodes_per_stage=30,
         env_randomize=True, env_max_steps=200, lidar_n_beams=60, lidar_max_range=2.0,
         swanlab=False, eval_every_options=0, eval_mini_seeds=3, maze_n=16,
         maze_braiding_stage1=0.8, maze_loops_stage1=[25, 50],
         gamma=0.99, lr=1.0e-4, batch_size=8, target_sync_options=15,
         warmup_options=10, lambda_aux=0.5, grad_clip=10.0,
-        eps_start=0.25, eps_end=0.05, eps_anneal_options=60,
+        eps_start=0.25, eps_end=0.05, eps_anneal_options=240,
         capacity=2000, aux_head=True, use_traj=True, use_gru=False,
         shape_potential=True, shape_scale=2000.0, cuda_graph=False,
         device="cpu", seed=0, out_dir=out_dir, checkpoint_every_options=10**9,
