@@ -125,6 +125,13 @@ class TrainConfig:
     # act 显式报错）。checkpoint 与 259 版互不兼容。默认 259：A/B（compact4 vs
     # ruleA 同栈）待跑，转正待判据。
     compact_actions: bool = False
+    # channel_keep（剪枝，2026-11-23 用户确认立项；默认 None 逐位不变）：None = 全
+    # 通道；非空列表 = 信念张量只保留这些通道（按给定顺序切片）——输入通道必要性
+    # 消融（评估侧敏感度探针显示：转正栈下 墙/位姿/机器/终点/轨迹 通道置零无损，
+    # 携带 97%、距离场 87%）。agent in_channels = len(channel_keep)。与 compact/
+    # cluster 门控正交。约束：辅助墙监督依赖输入前 4 通道为墙位（补墙 unknown
+    # 掩码），channel_keep 不保墙位序时须显式关闭辅助头（校验报错）。
+    channel_keep: Optional[List[int]] = None
     # stage0_rule / stage1_rule（2026-11-23 Hybrid 臂，用户确认）：分 stage 探索
     # 规则覆写。None = 跟随 explore_rule（现状，逐位不变）；"nearest" 等 = 该
     # stage 强制用该规则。测的问题（Hybrid 臂）：stage0 用规则引导出干净的任务位
@@ -224,6 +231,20 @@ class TrainConfig:
             raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'，得到 {self.explore_rule!r}")
         if self.explore_granularity not in ("point", "cluster"):
             raise ValueError(f"explore_granularity 仅支持 'point'/'cluster'，得到 {self.explore_granularity!r}")
+        if self.channel_keep is not None:
+            _total = 14 + 2 * int(self.use_traj) + int(self.dist_channel) + int(self.dir_channel)
+            _ks = self.channel_keep
+            if (not isinstance(_ks, (list, tuple)) or len(_ks) == 0
+                    or len(set(_ks)) != len(_ks)
+                    or any(not isinstance(k, int) or not (0 <= k < _total) for k in _ks)):
+                raise ValueError(
+                    f"channel_keep 须为 [0,{_total}) 内不重复的非空索引列表，得到 {self.channel_keep!r}")
+            if (self.aux_head and self.lambda_aux > 0
+                    and list(self.channel_keep[:4]) != [0, 1, 2, 3]):
+                raise ValueError(
+                    "channel_keep 开启且使用辅助墙监督时，前 4 个保留通道必须是墙位 "
+                    "[0,1,2,3]（补墙任务的 unknown 掩码从输入前 4 通道推导，"
+                    "agent._learn_body）；否则显式 aux_head: false + lambda_aux: 0")
         for fld in (self.stage0_rule, self.stage1_rule):
             if fld not in (None, "nearest", "nearest_band"):
                 raise ValueError(f"stage0_rule/stage1_rule 仅支持 None/'nearest'/'nearest_band'，得到 {fld!r}")
@@ -257,6 +278,17 @@ def build_fixed_maze(cfg: "TrainConfig"):
     raise ValueError(f"maze_fixed 非法: {cfg.maze_fixed!r}")
 
 
+def input_channels(cfg: "TrainConfig") -> int:
+    """agent 输入通道数（channel_keep 剪枝时 = len(keep)，否则全通道数）。"""
+    total = 14 + 2 * int(cfg.use_traj) + int(cfg.dist_channel) + int(cfg.dir_channel)
+    return len(cfg.channel_keep) if cfg.channel_keep else total
+
+
+def slice_channels(tensor: np.ndarray, cfg: "TrainConfig") -> np.ndarray:
+    """channel_keep 剪枝：信念张量按配置切片（None = 原样）。"""
+    return tensor[cfg.channel_keep] if cfg.channel_keep is not None else tensor
+
+
 def stage_plan(cfg: TrainConfig) -> List[dict]:
     """三臂课程展开为阶段序列：[{name, options, env_curriculum, reward}]。"""
     if cfg.arm == "A":
@@ -287,8 +319,7 @@ class Trainer:
         # 种子管理（§6.1）：master seed → 环境/agent 两条独立流
         self._env_seed_rng = np.random.default_rng(int(cfg.seed) + 100)
         self.agent = SMDPDQNAgent(
-            in_channels=14 + 2 * int(cfg.use_traj) + int(cfg.dist_channel)
-                       + int(cfg.dir_channel),
+            in_channels=input_channels(cfg),
             gamma=cfg.gamma, lr=cfg.lr,
             batch_size=cfg.batch_size, target_sync_options=cfg.target_sync_options,
             warmup_options=cfg.warmup_options, lambda_aux=cfg.lambda_aux,
@@ -521,7 +552,7 @@ class Trainer:
         q_rows: List[dict] = []         # 贪心前向的 Q 统计（ε-random 步缺失）
 
         while True:
-            s = self.belief.tensor(use_traj=cfg.use_traj)
+            s = slice_channels(self.belief.tensor(use_traj=cfg.use_traj), cfg)
             mask = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
                               fallback_unvisited=cfg.fallback_unvisited,
                               explore_rule=self._rule_now,
@@ -540,7 +571,7 @@ class Trainer:
                 q_rows.append(self.agent.last_q_stats)
             unknown_after = self.belief.ledger.unknown_count()
 
-            s2 = self.belief.tensor(use_traj=cfg.use_traj)
+            s2 = slice_channels(self.belief.tensor(use_traj=cfg.use_traj), cfg)
             mask2 = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
                                fallback_unvisited=cfg.fallback_unvisited,
                                explore_rule=self._rule_now,

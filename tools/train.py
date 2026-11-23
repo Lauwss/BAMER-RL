@@ -67,8 +67,8 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
 
     cfg = TrainConfig.from_yaml(config_path)
     ckpt = torch.load(checkpoint, weights_only=False, map_location="cpu")
-    agent = SMDPDQNAgent(in_channels=14 + 2 * int(cfg.use_traj) + int(cfg.dist_channel)
-                         + int(cfg.dir_channel),
+    from algo.trainer import input_channels
+    agent = SMDPDQNAgent(in_channels=input_channels(cfg),
                          n=cfg.maze_n, aux_head=cfg.aux_head,
                          dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
                          dir_channel=cfg.dir_channel,
@@ -84,7 +84,9 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
                        frontier_only=cfg.frontier_mask,
                        fallback_unvisited=cfg.fallback_unvisited,
                        explore_rule=cfg.explore_rule,
-                       explore_granularity=cfg.explore_granularity)
+                       explore_granularity=cfg.explore_granularity,
+                       channel_keep=cfg.channel_keep,
+                       use_traj=cfg.use_traj)
 
     # 逐 seed 场景复现（参照计算需要布点 GT：评估侧特权）
     from bamer_env.env import BamerEnv
