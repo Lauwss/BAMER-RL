@@ -105,6 +105,13 @@ class TrainConfig:
     # 有权时 44% 选最近、偏离不挣钱），簇间选择才有长程差异。仅作用于前沿池；
     # D6.0 执行器语义不变（仍走到锚点格终止），D6.1 才引入扫簇终止条件。
     explore_granularity: str = "point"
+    # cluster_sweep（D6.1，2026-11-23 扫簇执行语义，用户确认立项；默认关逐位不变）：
+    # True 且 explore_granularity=cluster 时，Explore 选项在执行器层续扫——到达
+    # 锚点后不交还控制权，压向本簇快照中仍在前沿的最近成员，直至簇耗尽/剩余
+    # 成员全不可达/τ 上限/环境终止。攻击点级语义的回头路（ruleA 成功集 repeat
+    # 0.372）。簇内寻路仍是确定性 BFS（排序 RL 三连负，Q 不进执行器）。
+    # 判决指标（预登记）：搜寻 433→<350、repeat 0.372→<0.2、成功率守 100%。
+    cluster_sweep: bool = False
     # stage0_rule / stage1_rule（2026-11-23 Hybrid 臂，用户确认）：分 stage 探索
     # 规则覆写。None = 跟随 explore_rule（现状，逐位不变）；"nearest" 等 = 该
     # stage 强制用该规则。测的问题（Hybrid 臂）：stage0 用规则引导出干净的任务位
@@ -282,7 +289,8 @@ class Trainer:
                                   scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel,
                                   use_dir=cfg.dir_channel)
         self.executor = Executor(self.belief, max_option_steps=cfg.env_max_steps,
-                                 lazy_replan=cfg.lazy_replan)
+                                 lazy_replan=cfg.lazy_replan,
+                                 cluster_sweep=cfg.cluster_sweep)
         self.env: Optional[BamerEnv] = None
         self._fixed_maze = None    # maze_fixed 时的共享迷宫实例（懒构建）
         self.reward_fn: Callable = self._reward_full
