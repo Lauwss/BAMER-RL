@@ -23,7 +23,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from .actions import N_OPTIONS
+from .actions import N_EXPLORE, N_OPTIONS, IDX_DELIVER, IDX_PICK, explore_index
 from .network import FCQNet, dueling_q
 
 
@@ -61,7 +61,7 @@ class SMDPDQNAgent:
                  dist_channel: bool = False, dilated: bool = False,
                  dir_channel: bool = False,
                  device: Optional[str] = None, seed: int = 0,
-                 use_cuda_graph: bool = False):
+                 use_cuda_graph: bool = False, compact: bool = False):
         self.device = torch.device(device) if device else torch.device(
             "cuda" if torch.cuda.is_available() else "cpu")
         torch.manual_seed(int(seed))
@@ -72,12 +72,21 @@ class SMDPDQNAgent:
             # 小网络实测无显著速度代价。
             torch.backends.cudnn.deterministic = True
             torch.backends.cudnn.benchmark = False
+        # compact（D6 形式化，2026-11-23 用户确认立项；默认 False 逐位不变）：True =
+        # 动作空间 259→4，[Explore(规则指定目标), Pick(quyuan), Pick(zhaojun), Deliver]。
+        # 网络 head 4 出（池化探索优势，监督集中单槽位）；trainer/executor 保持全空间
+        # ——agent 边界做双向翻译（act 返回全空间索引；observe 入参全空间）。compact
+        # 模式要求单点探索规则（合法 Explore 位 >1 时 act 报错——排序 RL 三连负后
+        # 探索排序归规则，compact 即其契约形式）。checkpoint 与 259 版互不兼容。
+        self.compact = bool(compact)
+        self.n_opt = 4 if self.compact else N_OPTIONS
+        self._slot0_cell = None                        # slot0 ↔ 规则指定格（act 时绑定）
         self.online = FCQNet(in_channels=in_channels, aux_head=aux_head, use_gru=use_gru,
                              dist_channel=dist_channel, dilated=dilated,
-                             dir_channel=dir_channel).to(self.device)
+                             dir_channel=dir_channel, compact=self.compact).to(self.device)
         self.target = FCQNet(in_channels=in_channels, aux_head=aux_head, use_gru=use_gru,
                              dist_channel=dist_channel, dilated=dilated,
-                             dir_channel=dir_channel).to(self.device)
+                             dir_channel=dir_channel, compact=self.compact).to(self.device)
         self.target.load_state_dict(self.online.state_dict())
         for p in self.target.parameters():
             p.requires_grad_(False)
@@ -111,7 +120,8 @@ class SMDPDQNAgent:
         # 经验池与计数（channels=输入通道数；2026-11-22 参数化——原硬编码 16，
         # use_traj=False / dist_channel=True 时形状失配的潜在 bug 一并修复）
         from .replay import ReplayBuffer
-        self.buffer = ReplayBuffer(capacity, n=n, channels=in_channels)
+        self.buffer = ReplayBuffer(capacity, n=n, channels=in_channels,
+                                   n_options=self.n_opt)
         self.options_seen = 0
         self.learn_steps = 0
         self._last_target_sync = 0
@@ -135,12 +145,12 @@ class SMDPDQNAgent:
                 "a":   torch.empty((bz,), dtype=torch.int64, pin_memory=True),
                 "tau": torch.empty((bz,), dtype=torch.int64, pin_memory=True),
                 "terminal": torch.empty((bz,), dtype=torch.bool, pin_memory=True),
-                "mask_b":  torch.empty((bz, N_OPTIONS), dtype=torch.bool, pin_memory=True),
-                "mask_a2": torch.empty((bz, N_OPTIONS), dtype=torch.bool, pin_memory=True),
+                "mask_b":  torch.empty((bz, self.n_opt), dtype=torch.bool, pin_memory=True),
+                "mask_a2": torch.empty((bz, self.n_opt), dtype=torch.bool, pin_memory=True),
             }
             self._pin_act_s = torch.empty((1, self.in_channels, pn, pn), dtype=torch.uint8, pin_memory=True)
-            self._pin_act_m = torch.empty((1, N_OPTIONS), dtype=torch.bool, pin_memory=True)
-            self._legal_idx = torch.arange(N_OPTIONS, device=self.device)
+            self._pin_act_m = torch.empty((1, self.n_opt), dtype=torch.bool, pin_memory=True)
+            self._legal_idx = torch.arange(self.n_opt, device=self.device)
 
     # ---------- ε 调度 ----------
     def epsilon(self, options_seen: Optional[int] = None) -> float:
@@ -151,20 +161,79 @@ class SMDPDQNAgent:
         return self.eps_start + (self.eps_end - self.eps_start) * frac
 
     # ---------- 动作选择 ----------
+    # ---------- compact 翻译（D6：agent 边界双向映射，trainer/executor 保持全空间） ----------
+    def _compact_mask(self, mask_full: np.ndarray) -> np.ndarray:
+        """(259,) 全空间掩码 → (4,) compact 掩码 [Explore, Pick(屈), Pick(昭), Deliver]。"""
+        m = np.zeros(4, dtype=bool)
+        m[0] = bool(mask_full[:N_EXPLORE].any())
+        m[1] = bool(mask_full[IDX_PICK["quyuan"]])
+        m[2] = bool(mask_full[IDX_PICK["zhaojun"]])
+        m[3] = bool(mask_full[IDX_DELIVER])
+        return m
+
+    def _designated_cell(self, mask_full: np.ndarray):
+        """compact 模式的 slot0 绑定格：唯一合法 Explore 位（无 → None）。
+
+        compact 模式要求单点探索规则（nearest 转正默认）；多合法位 = 规则语义
+        与 compact 契约冲突，显式报错而非静默取一。
+        """
+        idxs = np.flatnonzero(mask_full[:N_EXPLORE])
+        if len(idxs) == 0:
+            return None
+        if len(idxs) > 1:
+            raise RuntimeError(
+                f"compact_actions 要求单点探索规则（合法 Explore 位 {len(idxs)} >1；"
+                "explore_rule 须为 'nearest'，free/band 与 compact 契约冲突）")
+        i = int(idxs[0])
+        return (i % self.n, i // self.n)
+
+    def _expand_action(self, a_c: int) -> int:
+        """compact 索引 → 全空间索引（slot0 绑定格由 act 入口的掩码决定）。"""
+        if a_c == 0:
+            if self._slot0_cell is None:
+                raise RuntimeError("compact slot0 被选中但无规则指定格（防御）")
+            return explore_index(self._slot0_cell, self.n)
+        if a_c == 1:
+            return IDX_PICK["quyuan"]
+        if a_c == 2:
+            return IDX_PICK["zhaojun"]
+        if a_c == 3:
+            return IDX_DELIVER
+        raise ValueError(f"compact 动作索引越界: {a_c!r}")
+
+    def _compact_action(self, a_full: int) -> int:
+        """全空间索引 → compact 索引（observe 入参；Explore 一律 slot0）。"""
+        if a_full < N_EXPLORE:
+            return 0
+        if a_full == IDX_PICK["quyuan"]:
+            return 1
+        if a_full == IDX_PICK["zhaojun"]:
+            return 2
+        if a_full == IDX_DELIVER:
+            return 3
+        raise ValueError(f"全空间动作索引越界: {a_full!r}")
+
     @torch.no_grad()
     def act(self, tensor: np.ndarray, mask: np.ndarray, greedy: bool = False,
             ) -> int:
         """ε-greedy 在合法选项上选择（非法动作不参加比较，§4.2）。
 
         tensor: (16,n,n) uint8（或 14 通道）；mask: (259,) bool（至少一个 True）。
+        compact 模式：mask 先折叠为 (4,)，slot0 绑定规则指定格；返回值恒为全空间
+        索引（trainer/executor 契约不变）。ε-random 在 compact 合法集上均匀采样
+        ——单点规则下与全空间合法集一一对应，分布不变。
         """
+        if self.compact:
+            self._slot0_cell = self._designated_cell(mask)
+            mask = self._compact_mask(mask)
         legal = np.flatnonzero(mask)
         if legal.size == 0:
             raise RuntimeError("合法选项集为空，无法选择动作")
         eps = self.epsilon()
         self.last_q_stats = None                 # ε-random 分支无前向，不留旧值
         if not greedy and self._eps_rng.random() < eps:
-            return int(legal[self._eps_rng.integers(legal.size)])
+            a_c = int(legal[self._eps_rng.integers(legal.size)])
+            return self._expand_action(a_c) if self.compact else a_c
         if self._pin_cuda:
             # pinned 常驻暂存 + 阻塞直拷（数据一致；合法集在 GPU 端索引，免 H2D）
             np.copyto(self._pin_act_s.numpy()[0], tensor)
@@ -177,7 +246,8 @@ class SMDPDQNAgent:
                     torch.cuda.current_stream().synchronize()
                     st = self._act_stats_pin.tolist()
                     self.last_q_stats = {"q_mean": float(st[0]), "q_max": float(st[1])}
-                    return int(st[2])
+                    a_c = int(st[2])
+                    return self._expand_action(a_c) if self.compact else a_c
             t = self._pin_act_s.to(self.device)
             m = self._pin_act_m.to(self.device)
             out = self.online(t, compute_aux=False)
@@ -187,7 +257,7 @@ class SMDPDQNAgent:
             q_mean, q_max, a_arg = torch.stack(
                 [q_legal.mean(), q.max(), q.argmax().float()]).tolist()
             self.last_q_stats = {"q_mean": float(q_mean), "q_max": float(q_max)}
-            return int(a_arg)
+            return self._expand_action(int(a_arg)) if self.compact else int(a_arg)
         t = torch.as_tensor(tensor, device=self.device).unsqueeze(0)
         m = torch.as_tensor(mask, device=self.device).unsqueeze(0)
         out = self.online(t, compute_aux=False)
@@ -195,13 +265,21 @@ class SMDPDQNAgent:
         q_legal = q[0, torch.as_tensor(legal, device=self.device)]
         self.last_q_stats = {"q_mean": float(q_legal.mean().item()),
                              "q_max": float(q.max().item())}
-        return int(q.argmax(dim=1).item())
+        a_c = int(q.argmax(dim=1).item())
+        return self._expand_action(a_c) if self.compact else a_c
 
     # ---------- 经验与学习 ----------
     def observe(self, s: np.ndarray, a: int, r: float, s2: np.ndarray, tau: int,
                 terminal: bool, mask_b: np.ndarray, mask_a2: np.ndarray,
                 gt_south: np.ndarray, gt_west: np.ndarray) -> None:
-        """登记一条 option 级转移（含该转移的合法掩码与辅助 GT）。"""
+        """登记一条 option 级转移（含该转移的合法掩码与辅助 GT）。
+
+        compact 模式：入参（动作/双端掩码）为全空间，内部折叠为 4 维后入池。
+        """
+        if self.compact:
+            a = self._compact_action(a)
+            mask_b = self._compact_mask(mask_b)
+            mask_a2 = self._compact_mask(mask_a2)
         self.buffer.push(s, a, r, s2, tau, terminal, mask_b, mask_a2, gt_south, gt_west)
         self.options_seen += 1
 

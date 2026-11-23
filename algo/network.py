@@ -41,8 +41,13 @@ class FCQNet(nn.Module):
 
     def __init__(self, in_channels: int = 16, aux_head: bool = True, use_gru: bool = False,
                  dist_channel: bool = False, dilated: bool = False,
-                 dir_channel: bool = False):
+                 dir_channel: bool = False, compact: bool = False):
         super().__init__()
+        # compact（D6 形式化，2026-11-23 用户确认立项；默认 False 逐位不变）：True =
+        # 动作空间 259→4（[Explore(规则指定), Pick×2, Deliver]）——去掉逐格 score map
+        # 分支（排序 RL 三连负后探索排序归规则，逐格优势头无消费者），探索优势改由
+        # 池化分支给出（监督集中到单槽位）。checkpoint 与 259 版互不兼容（头形状不同）。
+        self.compact = bool(compact)
         if use_gru:
             raise NotImplementedError(
                 "use_gru=True 为预留升级路径（§4.4：GRU 插在主干与头之间、时间步=option 边界、"
@@ -69,7 +74,10 @@ class FCQNet(nn.Module):
         if dir_channel:
             chan_scale[0, -1, 0, 0] = 1.0 / 255.0
         self.register_buffer("_chan_scale", chan_scale, persistent=False)
-        self.explore_head = nn.Conv2d(64, 1, kernel_size=1)          # A_explore (1,16,16)
+        if self.compact:
+            self.explore_head_pooled = nn.Linear(64, 1)              # A_explore (1) 池化版
+        else:
+            self.explore_head = nn.Conv2d(64, 1, kernel_size=1)      # A_explore (1,16,16)
         self.pick_head = nn.Linear(64, 2)                            # A_pick (2)
         self.deliver_head = nn.Linear(64, 1)                         # A_deliver (1)
         self.value_head = nn.Linear(64, 1)                           # V(s) (1)
@@ -77,19 +85,23 @@ class FCQNet(nn.Module):
             self.wall_completion_head = nn.Conv2d(64, 4, kernel_size=1)  # logits (4,16,16)
 
     def forward(self, x_uint8: torch.Tensor, compute_aux: bool = True) -> Dict[str, torch.Tensor]:
-        """前向。x_uint8: (B, C, 16, 16) uint8/float；返回 advantage (B,259) 等。
+        """前向。x_uint8: (B, C, 16, 16) uint8/float；返回 advantage (B,259|4) 等。
 
-        advantage 布局 = [explore 256 (格序 y*16+x，与 actions.explore_index 同构),
-                          pick 2 (quyuan, zhaojun), deliver 1]。
+        advantage 布局（非 compact）= [explore 256 (格序 y*16+x，与
+        actions.explore_index 同构), pick 2 (quyuan, zhaojun), deliver 1]；
+        compact = [explore 1 (池化版，规则指定目标), pick 2, deliver 1]。
         """
         x = x_uint8.float() * self._chan_scale
         feat = self.backbone(x)                                     # (B,64,16,16)
-        a_explore = self.explore_head(feat).flatten(1)              # (B,256)
         pooled = feat.mean(dim=(2, 3))                              # GAP → (B,64)
         a_pick = self.pick_head(pooled)                             # (B,2)
         a_deliver = self.deliver_head(pooled)                       # (B,1)
+        if self.compact:
+            a_explore = self.explore_head_pooled(pooled)            # (B,1)
+        else:
+            a_explore = self.explore_head(feat).flatten(1)          # (B,256)
+        advantage = torch.cat([a_explore, a_pick, a_deliver], dim=1)
         value = self.value_head(pooled)                             # (B,1)
-        advantage = torch.cat([a_explore, a_pick, a_deliver], dim=1)  # (B,259)
         out = {"advantage": advantage, "value": value, "features": feat}
         if self.aux_head and compute_aux:
             out["aux_logits"] = self.wall_completion_head(feat)     # (B,4,16,16)
@@ -100,7 +112,7 @@ def dueling_q(advantage: torch.Tensor, value: torch.Tensor,
               mask: torch.Tensor) -> torch.Tensor:
     """Dueling 组合 + 动态合法掩码（§4.2）。
 
-    advantage (B,259)，value (B,1)，mask (B,259) bool。
+    advantage/value/mask 形状泛化：(B,259)（全空间）或 (B,4)（compact，D6）。
     mean_legal = 只对合法动作取均值（先在合法集合上算均值 → 再算各合法 Q →
     非法动作不参加比较）；非法位置 Q 置 −inf（不参加 argmax / 损失）。
     """

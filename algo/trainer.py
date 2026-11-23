@@ -117,6 +117,14 @@ class TrainConfig:
     # 0.372）。簇内寻路仍是确定性 BFS（排序 RL 三连负，Q 不进执行器）。
     # 判决指标（预登记）：搜寻 433→<350、repeat 0.372→<0.2、成功率守 100%。
     cluster_sweep: bool = False
+    # compact_actions（D6 形式化，2026-11-23 用户确认立项；默认 False 逐位不变）：
+    # True = 动作空间 259→4（[Explore(规则指定), Pick×2, Deliver]），网络头 4 出
+    # （池化探索优势，监督集中单槽位——256 逐格优势头在单点规则下 255 位为死单元，
+    # audit 实测）。agent 边界双向翻译，trainer/executor 契约不变；ε-random 分布
+    # 不变（单点规则下合法集一一对应）。要求单点探索规则（合法 Explore 位 >1 时
+    # act 显式报错）。checkpoint 与 259 版互不兼容。默认 259：A/B（compact4 vs
+    # ruleA 同栈）待跑，转正待判据。
+    compact_actions: bool = False
     # stage0_rule / stage1_rule（2026-11-23 Hybrid 臂，用户确认）：分 stage 探索
     # 规则覆写。None = 跟随 explore_rule（现状，逐位不变）；"nearest" 等 = 该
     # stage 强制用该规则。测的问题（Hybrid 臂）：stage0 用规则引导出干净的任务位
@@ -289,7 +297,8 @@ class Trainer:
             n=self.n, aux_head=cfg.aux_head, use_gru=cfg.use_gru,
             dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
             dir_channel=cfg.dir_channel,
-            device=cfg.device, seed=int(cfg.seed), use_cuda_graph=cfg.cuda_graph)
+            device=cfg.device, seed=int(cfg.seed), use_cuda_graph=cfg.cuda_graph,
+            compact=cfg.compact_actions)
         self.belief = BeliefState(n=self.n, max_range=cfg.lidar_max_range,
                                   scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel,
                                   use_dir=cfg.dir_channel)

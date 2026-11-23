@@ -72,7 +72,7 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
                          n=cfg.maze_n, aux_head=cfg.aux_head,
                          dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
                          dir_channel=cfg.dir_channel,
-                         device="cpu", seed=cfg.seed)
+                         device="cpu", seed=cfg.seed, compact=cfg.compact_actions)
     agent.load_state_dict(ckpt["agent"])
 
     seeds = [int(s) for s in np.random.default_rng(cfg.seed + 777).integers(0, 2**31 - 1, n_seeds)]

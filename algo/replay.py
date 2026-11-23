@@ -28,9 +28,12 @@ from .actions import N_OPTIONS
 class ReplayBuffer:
     """环形 uint8 经验池。"""
 
-    def __init__(self, capacity: int, n: int = 16, channels: int = 16):
+    def __init__(self, capacity: int, n: int = 16, channels: int = 16,
+                 n_options: int = N_OPTIONS):
+        # n_options（D6 形式化）：259（全空间，默认逐位不变）或 4（compact 门控）
         self.capacity = int(capacity)
         self.n = int(n)
+        self.n_options = int(n_options)
         c = self.capacity
         self.s = np.zeros((c, channels, n, n), dtype=np.uint8)
         self.a = np.zeros(c, dtype=np.int16)
@@ -38,8 +41,8 @@ class ReplayBuffer:
         self.s2 = np.zeros((c, channels, n, n), dtype=np.uint8)
         self.tau = np.zeros(c, dtype=np.int16)
         self.terminal = np.zeros(c, dtype=bool)
-        self.mask_b = np.zeros((c, N_OPTIONS), dtype=bool)     # s_before 合法掩码
-        self.mask_a2 = np.zeros((c, N_OPTIONS), dtype=bool)    # s_after 合法掩码
+        self.mask_b = np.zeros((c, self.n_options), dtype=bool)     # s_before 合法掩码
+        self.mask_a2 = np.zeros((c, self.n_options), dtype=bool)    # s_after 合法掩码
         self.gt_south = np.zeros((c, n, n), dtype=np.uint8)    # 辅助 GT（0/1 规范墙线）
         self.gt_west = np.zeros((c, n, n), dtype=np.uint8)
         self.pos = 0
