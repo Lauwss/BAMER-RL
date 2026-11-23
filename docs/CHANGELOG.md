@@ -2,6 +2,28 @@
 
 > 契约（M2.6）冻结后的任何语义变更须先经用户确认，再记入本文件并同步单测。
 
+## 2026-11-23 — explore_rule 训练侧消融入档：规则主导探索 60→100%（搜寻 −43%、repeat 减半）+ _rule_cells 单源 BFS 性能修复（吞吐 ×4，逐位等价）
+
+`explore_rule` 门控（None / "nearest" / "nearest_band"）接入 `legal_mask`/
+`TrainConfig`/训练循环/mini eval/评估链（`algo/actions.py`、`algo/trainer.py`、
+`algo/eval.py`、`tools/train.py`），默认 None 逐位不变（掩码级收窄，256 Explore
+语义不变，同 frontier_mask 模式）。训练 ruleA/ruleB（funv 栈 × frontier × cap1500
+× seed0）：held-out 100 seeds **双 100% 成功** / POI 定位 100% / 截断 0，总步数
+465/473（配对对照 combo_max1500 60%）。训练期 episode 剖面：搜寻段 849→481 步
+（−43%）、repeat 0.734→0.367（减半）、单位位移信息增益 0.665→1.473（×2.2）——
+oracle 探针预测（438 步 / 0.266）在训练侧兑现，rp05 负结果的机制归因闭环：
+**repeat 是空间排序问题而非信号强度问题，惩罚无效、规则有效**。nearest_band
+（Q 保留 1.5× 带宽内排序权）与 nearest 持平（473 vs 465 步）——带宽内 Q 排序
+无增益也无伤害；任务位（Pick/Deliver 时机）仍由 Q 决策。证据强度注记：单
+seed，100% 存在天花板压缩，"最好"的结论待多 seed 复核。
+性能修复：`_rule_cells` 原对候选池逐格跑 `bfs_path`（每次 legal_mask 26.4 次
+BFS，cProfile 实测占训练墙钟 81%）→ 单源 BFS 一次求全池距离 + 候选全部出队
+提前终止（`_cell_dists`）。吞吐 21.5→86.9 / 14.7→85.7 option/s（整跑 1.93h→
+~0.5h）。逐位等价三层证据：1296 组真实状态比对 0 差异 / 同 seed 8000 option
+options.csv+episodes.csv 逐字节一致 / 与 ruleA 前 2000 option 逐字节一致；
+等价回归测试入 `tests/test_explore_rule.py`。ruleA/B 既有结果不受影响。
+全量单测过。
+
 ## 2026-11-22 — 负结果登记：repeat 惩罚 −0.5/步 基本无效（L1 降步数路线止步）
 
 `repeat_penalty` 超参接入（`algo/trainer.py`，默认 0 逐位不变）+ funv 栈 rp05

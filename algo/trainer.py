@@ -92,6 +92,12 @@ class TrainConfig:
     # docs/funv_train_20261122.md）。复现 2026-11-22 前旧行为须显式
     # fallback_unvisited: false。
     fallback_unvisited: bool = True
+    # explore_rule（2026-11-23 降 repeat/步数，oracle 探针实证可达域后引入）：
+    # None = 学习策略自由排序（现状）；"nearest" = 最近前沿单点；"nearest_band" =
+    # 最近前沿 1.5× 带宽集（Q 保留带宽内排序权）。oracle：nearest 规则 100% 成功 /
+    # 搜寻 438 步 / 搜寻段 repeat 0.266，对学习策略 820 步 / 0.619。掩码级门控，
+    # 256 Explore 语义不变（frontier_mask 同款模式）。
+    explore_rule: Optional[str] = None
     # --- 感受野修复（2026-11-22 GPT 外部批评核实，均默认关 = 旧行为） ---
     # dist_channel：信念张量追加末通道 = BFS 距离场（belief.distance_field，账本
     # 纯派生、R1 合法）——Q 代价项 −τ/γ^τ 的主特征在目标格自身位置 RF-1 可读，
@@ -178,6 +184,8 @@ class TrainConfig:
             raise ValueError(f"learn_every 须 >=1，得到 {self.learn_every!r}")
         if self.repeat_penalty < 0:
             raise ValueError(f"repeat_penalty 须 >=0，得到 {self.repeat_penalty!r}")
+        if self.explore_rule not in (None, "nearest", "nearest_band"):
+            raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'，得到 {self.explore_rule!r}")
         if self.maze_fixed not in (None, "official", "generated"):
             raise ValueError(f"maze_fixed 仅支持 None/'official'/'generated'，得到 {self.maze_fixed!r}")
 
@@ -465,7 +473,8 @@ class Trainer:
         while True:
             s = self.belief.tensor(use_traj=cfg.use_traj)
             mask = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
-                              fallback_unvisited=cfg.fallback_unvisited)
+                              fallback_unvisited=cfg.fallback_unvisited,
+                              explore_rule=cfg.explore_rule)
             action = self.agent.act(s, mask)
             unknown_before = self.belief.ledger.unknown_count()
             # 本 option 开始前的已访快照：executor 执行期间每步 observe 都会把
@@ -482,7 +491,8 @@ class Trainer:
 
             s2 = self.belief.tensor(use_traj=cfg.use_traj)
             mask2 = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
-                               fallback_unvisited=cfg.fallback_unvisited)
+                               fallback_unvisited=cfg.fallback_unvisited,
+                               explore_rule=cfg.explore_rule)
             reward = self.reward_fn(result, unknown_before, unknown_after)
             if cfg.shape_potential:
                 reward = self._shape_reward(reward, unknown_before, unknown_after,
@@ -568,7 +578,8 @@ class Trainer:
         summary = evaluate(self.agent, self._mini_eval_env_factory, self._mini_eval_seeds,
                            self.belief, self.executor, suite="mini",
                            frontier_only=self.cfg.frontier_mask,
-                           fallback_unvisited=self.cfg.fallback_unvisited)
+                           fallback_unvisited=self.cfg.fallback_unvisited,
+                           explore_rule=self.cfg.explore_rule)
         self.monitor.log_eval({
             "success_rate": summary.success_rate,
             "mean_total_steps": summary.mean_total_steps,

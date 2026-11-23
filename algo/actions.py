@@ -19,9 +19,12 @@
 Deliver 合法性引入时序约束：终点未定位前 Deliver 非法，策略被迫先完成足够
 探索；无需终止动作——选择 Pick/Deliver 而非 Explore 本身就是"停止探索"。
 """
-from typing import Optional, Set, Tuple
+from collections import deque
+from typing import Dict, Optional, Set, Tuple
 
 import numpy as np
+
+from bamer_env.maze import DIRS
 
 from .belief import (BeliefState, DEST_NAMES, HEADINGS, MACHINE_NAMES,  # noqa: F401 (re-export)
                      W_UNKNOWN)
@@ -98,8 +101,76 @@ def frontier_cells(belief: BeliefState) -> Set[Cell]:
     return fron
 
 
+def _cell_dists(belief: BeliefState, pool: Set[Cell]) -> Dict[Cell, int]:
+    """单次 (格,朝向) BFS：返回 pool 内每格的最少原语数（不可达格不出现）。
+
+    与"逐目标 bfs_path"逐位等价：状态图边权全 1，BFS 出队序 = 最短原语数，
+    首达某格的距离 = min_h dist[(格, h)] = bfs_path 返回路径的长度。池外格
+    不记录，候选全部出队即提前终止——实测比逐候选 BFS 快 ~30×（训练吞吐
+    21.5 → 87.6 option/s，同一 seed 轨迹逐位相同）。
+    """
+    from .executor import _TURN          # 惰性：executor 反向依赖本模块（option_target）
+
+    n = belief.n
+    open_fn = belief.open_boundary
+    start = (belief.cell[0], belief.cell[1], HEADINGS.index(belief.heading))
+    dist = {start: 0}
+    best: Dict[Cell, int] = {}
+    remaining = set(pool)
+    if belief.cell in remaining:         # 起点即目标 = 空路径（bfs_path 同义）
+        best[belief.cell] = 0
+        remaining.discard(belief.cell)
+    dq = deque([start])
+    while dq and remaining:
+        x, y, h = dq.popleft()
+        d0 = dist[(x, y, h)]
+        if (x, y) in remaining:
+            best[(x, y)] = d0
+            remaining.discard((x, y))
+            if not remaining:
+                break
+        d = HEADINGS[h]
+        dx, dy = DIRS[d]
+        nx, ny = x + dx, y + dy
+        if 0 <= nx < n and 0 <= ny < n and open_fn((x, y), d):
+            ns = (nx, ny, h)
+            if ns not in dist:
+                dist[ns] = d0 + 1
+                dq.append(ns)
+        for _prim, dh in _TURN.items():
+            ns = (x, y, (h + dh) % 4)
+            if ns not in dist:
+                dist[ns] = d0 + 1
+                dq.append(ns)
+    return best
+
+
+def _rule_cells(belief: BeliefState, pool: Set[Cell], mode: str) -> Set[Cell]:
+    """规则选点集（2026-11-23 降 repeat/步数，oracle 探针实证可达域）。
+
+    oracle 实测（30 seeds，cap1500）：nearest 100% 成功 / 搜寻 438 步 / 搜寻段
+    repeat 0.266——系统性邻近选点即在目标域（400-500 步 / ≤30%），远优于学习
+    Q 的自由排序（820 步 / 0.619）。pool = legal_mask 已收窄的候选池
+    （frontier/fallback 之后），规则只做进一步收窄：
+      nearest       → 最近单点（BFS 原语数 argmin，tie 取 (x,y) 字典序）
+      nearest_band  → 距离 ≤ 1.5× 最近的带宽集（Q 在带宽内保留排序权）
+    返回空集 = 不限制（池空/全不可达的保底，合法集非空性质由调用方保证）。
+    实现注记：距离由一次单源 BFS 全给（_cell_dists），不再逐候选跑 bfs_path。
+    """
+    dist = _cell_dists(belief, pool)
+    if not dist:
+        return set()
+    near_len = min(dist.values())
+    if mode == "nearest":
+        return {min((ln, c) for c, ln in dist.items())[1]}
+    if mode == "nearest_band":
+        return {c for c, ln in dist.items() if ln <= near_len * 1.5}
+    raise ValueError(f"explore_rule 非法: {mode!r}")
+
+
 def legal_mask(belief: BeliefState, frontier_only: bool = False,
-               fallback_unvisited: bool = False) -> np.ndarray:
+               fallback_unvisited: bool = False,
+               explore_rule: Optional[str] = None) -> np.ndarray:
     """当前信念下的合法选项掩码 (259,) bool。
 
     调用时机 = 决策边界（belief 已消费到当前步的 obs/info）。
@@ -112,6 +183,8 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
     踩格（识别须进格、进零信息格在 frontier/shaping 语义下无梯度），全可达回退
     会令贪心在已到访格间极限环绕（failure_anatomy 实测末段 ~560 步零进展）。
     未到访集为空（全覆盖）时回退全可达集，保证合法集非空。
+    explore_rule（2026-11-23 降 repeat/步数，oracle 实证）：在上述池内再做规则
+    收窄——"nearest" 单点 / "nearest_band" 1.5× 带宽。规则集空 = 不限制保底。
     合法集保证非空：机器鼠来路边界必然已探明无墙（每个到访格的入射开放
     边界由扫描揭示），Explore 回溯目标恒存在。
     """
@@ -128,6 +201,10 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
             unvisited = {c for c in reach if c not in belief.visited}
             if unvisited:                           # 仍有未踩格 → 踩格回退
                 reach = unvisited
+    if explore_rule is not None:
+        rule_set = _rule_cells(belief, reach, explore_rule)
+        if rule_set:
+            reach = rule_set
     for cell in reach:
         mask[explore_index(cell, n)] = True
     if belief.carrying is None:
