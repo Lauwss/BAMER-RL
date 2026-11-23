@@ -663,7 +663,9 @@ class Trainer:
                            frontier_only=self.cfg.frontier_mask,
                            fallback_unvisited=self.cfg.fallback_unvisited,
                            explore_rule=self._rule_now,
-                           explore_granularity=self.cfg.explore_granularity)
+                           explore_granularity=self.cfg.explore_granularity,
+                           channel_keep=self.cfg.channel_keep,
+                           use_traj=self.cfg.use_traj)
         self.monitor.log_eval({
             "success_rate": summary.success_rate,
             "mean_total_steps": summary.mean_total_steps,
