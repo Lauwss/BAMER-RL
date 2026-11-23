@@ -40,6 +40,7 @@ eps_anneal_options: 20000
 capacity: 100000
 aux_head: true
 use_traj: false
+channel_keep: null          # 复现键：15 通道布局（转正默认 [12,13,16] 依赖 17 通道）
 use_gru: false
 
 shape_potential: true

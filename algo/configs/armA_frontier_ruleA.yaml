@@ -24,7 +24,8 @@ maze_loops_stage0: [0, 30]
 maze_braiding_stage1: 0.8
 maze_loops_stage1: [25, 50]
 frontier_mask: true            # 同栈：frontier 引导
-explore_rule: nearest    # 本次唯一变更：nearest 规则收窄（oracle 实证 438 步 / repeat 0.266）
+explore_rule: nearest
+channel_keep: null          # 复现键：全 17 通道（转正默认 [12,13,16]；本臂 aux 开需墙位通道）    # 本次唯一变更：nearest 规则收窄（oracle 实证 438 步 / repeat 0.266）
 fallback_unvisited: true       # 本次唯一变更：frontier 空回退收窄为未到访可达格
 dist_channel: true             # 感受野修复①：末通道 = BFS 距离场
 dilated_backbone: true         # 感受野修复②：主干 dilation 1/2/4（RF 7→15）

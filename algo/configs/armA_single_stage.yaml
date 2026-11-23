@@ -1,0 +1,46 @@
+# 课程必要性消融（2026-11-24）：单阶段训练（arm C）vs hp_base 两阶段
+# 假设：探索已被规则接管后，stage0（简单迷宫+搜索奖励）学不到东西，stage 切换
+# 清 buffer 反而扔掉 40k 经验——单阶段应不劣于两阶段。
+# 唯一变量 = 课程（arm C 单 stage full reward @ braided，总预算同为 160k）。
+arm: C
+stage0_options: 0
+stage1_options: 160000
+stage1_eps_restart: 0.05
+stage1_lr: null
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: true
+swanlab_project: BAMER-RL
+swanlab_mode: cloud
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+learn_every: 2
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+shape_potential: true
+shape_scale: 2000.0
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/armA_single_stage
+checkpoint_every_options: 10000
+smoke: false
