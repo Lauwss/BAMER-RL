@@ -77,6 +77,26 @@ pinned 缓冲失配）——no_traj 首跑触发，已管线修复并重启该�
 剪墙位须连带 aux_head: false，校验显式报错）。
 no_traj / min_channels（3 通道：携带2+距离场）两臂在跑，待出数定案。
 
+## 2026-11-24 — 剪枝定案 + **最简架构转正（用户指令）**：3 通道（携带+距离）+ 无辅助头 + 无膨胀
+
+剪枝消融四臂总表（转正栈单变量 vs ruleA 100%/465）：
+- **no_aux**（去辅助墙监督头）：**100% / 466** 可剪（搜寻 432 持平、派送 34.1）
+- **no_dilated**（主干退回 RF 7）：**100% / 462.8** 可剪（派送 30.6 略优）
+- **min_channels**（channel_keep [12,13,16]，3 通道）：**100% / 478** 可剪（搜寻
+  432.3 与定位工作量完全持平——规则驱动探索不依赖感知；派送 45.8 vs 31.9 为
+  任务时机的输入代价，+13 总步在单 seed 噪声边缘；吞吐 106.5 opts/s 全场最快）
+- no_traj（15 通道）：在跑（3 通道已间接回答"轨迹通道非必要"）
+**转正默认**（`algo/trainer.py`）：`channel_keep=[12,13,16]`、`dist_channel=True`、
+`aux_head=False`、`lambda_aux=0.0`（dilated 默认本为 False）。复现转正前旧行为
+须显式 `channel_keep: null` + `dist_channel: false` + `aux_head: true` +
+`lambda_aux: 0.5`；不含这些键的历史配置重跑走新默认（fallback_unvisited/
+explore_rule 转正同模式）；带 aux_head: true 而无 channel_keep 的历史配置会
+被校验拦下（补墙任务依赖墙位通道），显式加 `channel_keep: null` 即可复现。
+测试夹具按各自语义钉死架构（smoke 全通道、perf_equivalence 全通道、dir 子测试
+dir-only 无 dist、eval 子测试通道数从 cfg 派生）。全量单测 21/21 过。
+超参调优批次 1 五臂已启动（hp_base 基线复核默认组合 + lr 3e-4/5e-5 +
+noshape + γ 0.995），判据 = 100% 约束下最小化总步数。
+
 ## 2026-11-23 — compact4（D6 形式化 259→4）A/B 负结果：88%/497 步，派送 32→77 步——逐格 score map 不是死重量，是任务时机的空间锚
 
 `compact_actions` 门控实现入档（默认 False 逐位不变）：FCQNet compact=True 去掉

@@ -22,6 +22,7 @@ def tiny_cfg(out_dir, lazy_replan, scan_memo):
         warmup_options=10, lambda_aux=0.5, grad_clip=10.0,
         eps_start=0.25, eps_end=0.05, eps_anneal_options=240,
         capacity=2000, aux_head=True, use_traj=True, use_gru=False,
+        channel_keep=None,   # 固定全通道架构（辅助头需要墙位通道；本测试测门控等价性）
         shape_potential=True, shape_scale=2000.0, cuda_graph=False,
         device="cpu", seed=0, out_dir=out_dir, checkpoint_every_options=10**9,
         smoke=True, lazy_replan=lazy_replan, scan_memo=scan_memo,

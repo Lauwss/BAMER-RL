@@ -25,6 +25,7 @@ target_sync_options: 50
 warmup_options: 20
 lambda_aux: 0.5
 grad_clip: 10.0
+channel_keep: null           # 冒烟夹具固定全通道（辅助头需要墙位通道；2026-11-24 转正默认 3 通道）
 eps_start: 0.25              # 冒烟加大探索噪声起点，保证 option 多样性
 eps_end: 0.05
 eps_anneal_options: 120

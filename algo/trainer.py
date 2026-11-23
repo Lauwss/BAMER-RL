@@ -29,7 +29,7 @@ import json
 import math
 import os
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import numpy as np
@@ -125,13 +125,18 @@ class TrainConfig:
     # act 显式报错）。checkpoint 与 259 版互不兼容。默认 259：A/B（compact4 vs
     # ruleA 同栈）待跑，转正待判据。
     compact_actions: bool = False
-    # channel_keep（剪枝，2026-11-23 用户确认立项；默认 None 逐位不变）：None = 全
-    # 通道；非空列表 = 信念张量只保留这些通道（按给定顺序切片）——输入通道必要性
-    # 消融（评估侧敏感度探针显示：转正栈下 墙/位姿/机器/终点/轨迹 通道置零无损，
-    # 携带 97%、距离场 87%）。agent in_channels = len(channel_keep)。与 compact/
-    # cluster 门控正交。约束：辅助墙监督依赖输入前 4 通道为墙位（补墙 unknown
-    # 掩码），channel_keep 不保墙位序时须显式关闭辅助头（校验报错）。
-    channel_keep: Optional[List[int]] = None
+    # channel_keep（剪枝，2026-11-23 用户确认立项；**2026-11-24 转正默认
+    # [12,13,16]（携带2+距离场），用户指令"最简架构转正"**）：None = 全通道；
+    # 非空列表 = 信念张量只保留这些通道（按给定顺序切片），agent in_channels =
+    # len(channel_keep)。证据：评估侧敏感度探针（墙/位姿/机器/终点/轨迹置零全
+    # 100% 无损、携带 97%、距离场 87%）+ 训练侧 3 通道臂（armA_min_channels
+    # 100%/478 步，搜寻段与 17 通道持平）。**复现转正前旧行为须显式
+    # channel_keep: null**；不含该键的历史配置重跑走新默认（fallback_unvisited/
+    # explore_rule 转正同模式）。与 compact/cluster 门控正交。
+    # 约束：辅助墙监督依赖输入前 4 通道为墙位（补墙 unknown 掩码），
+    # channel_keep 不保墙位序时须显式关闭辅助头（校验报错）；默认通道索引依赖
+    # dist_channel=True + use_traj=True 的 17 通道布局。
+    channel_keep: Optional[List[int]] = field(default_factory=lambda: [12, 13, 16])
     # stage0_rule / stage1_rule（2026-11-23 Hybrid 臂，用户确认）：分 stage 探索
     # 规则覆写。None = 跟随 explore_rule（现状，逐位不变）；"nearest" 等 = 该
     # stage 强制用该规则。测的问题（Hybrid 臂）：stage0 用规则引导出干净的任务位
@@ -146,7 +151,8 @@ class TrainConfig:
     # 纯派生、R1 合法）——Q 代价项 −τ/γ^τ 的主特征在目标格自身位置 RF-1 可读，
     # 探针实证旧栈距离仅靠局部观测密度代理（ρ(距离,优势)=−0.304，饱和失真）。
     # 网络侧逐通道归一（距离 /64，persistent=False buffer，旧 checkpoint 兼容）。
-    dist_channel: bool = False
+    # 2026-11-24 转正默认 True（最简架构只读 携带+距离，距离场是必留通道）。
+    dist_channel: bool = True
     # dir_channel：方向对齐度通道（2026-11-22 方向连续性特征）：末通道 = cos 对齐
     # 度场（belief.alignment_field，上个 option 净位移方向 × 逐格方向的 cos，边界
     # 历史纯派生）——"候选是否在来路方向"这一成对量在候选格自身位置 RF-1 可读。
@@ -168,14 +174,19 @@ class TrainConfig:
     warmup_options: int = 2000
     learn_every: int = 1              # 批学习间隔：每 N 个 option 学一步（>1 省学习墙钟，
                                       # 经验照常累积；全局计数取模，checkpoint 恢复后节奏不变）
-    lambda_aux: float = 0.5           # 消融 {0, 0.1, 0.5, 1.0}
+    # 2026-11-24 转正默认 0.0（辅助墙监督头消融 no_aux：100%/466 步 vs 465 无差，
+    # 整个模块可剪——GT 特权通道随之下线）；复现旧行为须显式 aux_head: true +
+    # lambda_aux: 0.5。
+    lambda_aux: float = 0.0
     grad_clip: float = 10.0
     eps_start: float = 0.10
     eps_end: float = 0.02
     eps_anneal_options: int = 20000
     capacity: int = 100_000
-    aux_head: bool = True
-    use_traj: bool = True             # False → 14 通道消融
+    aux_head: bool = False            # 2026-11-24 转正关（no_aux 消融 100%/466）
+    use_traj: bool = True             # False → 14 通道消融（默认 3 通道栈下轨迹
+                                      # 通道被 channel_keep 裁掉，此开关仅影响张量
+                                      # 派生布局；保持 True 以锚定 [12,13,16] 索引）
     use_gru: bool = False             # 本期前馈
     device: Optional[str] = None      # None = 自动
     # --- 实验管理（可选；swanlab 云端/本地，见 algo/monitor.py） ---
