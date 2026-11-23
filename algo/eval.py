@@ -202,7 +202,10 @@ def evaluate(agent, env_factory: Callable[[], object], seeds: Sequence[int],
         metrics.append(run_eval_episode(agent, env, belief, executor, int(seed),
                                         env.max_steps, frontier_only=frontier_only,
                                         fallback_unvisited=fallback_unvisited,
-                      explore_rule=explore_rule))
+                                        explore_rule=explore_rule,
+                                        explore_granularity=explore_granularity,
+                                        channel_keep=channel_keep,
+                                        use_traj=use_traj))
         try:
             env.close()
         except Exception:
