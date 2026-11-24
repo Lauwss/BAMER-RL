@@ -41,8 +41,14 @@ class FCQNet(nn.Module):
 
     def __init__(self, in_channels: int = 16, aux_head: bool = True, use_gru: bool = False,
                  dist_channel: bool = False, dilated: bool = False,
-                 dir_channel: bool = False, compact: bool = False):
+                 dir_channel: bool = False, compact: bool = False,
+                 trunk_width: int = 32):
         super().__init__()
+        # trunk_width（剪枝，2026-11-24 用户确认立项）：主干三层的通道数
+        # (w, 2w, 2w)，默认 32 = 32/64/64（原架构，逐位不变）。宽度是最后一档
+        # 模型大小杠杆——3 通道栈下骨干占参数量 99%（56k/60.9k）。
+        self.trunk_width = int(trunk_width)
+        w, w2 = self.trunk_width, 2 * self.trunk_width
         # compact（D6 形式化，2026-11-23 用户确认立项；默认 False 逐位不变）：True =
         # 动作空间 259→4（[Explore(规则指定), Pick×2, Deliver]）——去掉逐格 score map
         # 分支（排序 RL 三连负后探索排序归规则，逐格优势头无消费者），探索优势改由
@@ -56,11 +62,11 @@ class FCQNet(nn.Module):
         self.aux_head = bool(aux_head)
         dilations = (1, 2, 4) if dilated else (1, 1, 1)
         self.backbone = nn.Sequential(
-            nn.Conv2d(in_channels, 32, kernel_size=3, stride=1, padding=1, dilation=dilations[0]),
+            nn.Conv2d(in_channels, w, kernel_size=3, stride=1, padding=1, dilation=dilations[0]),
             nn.ReLU(inplace=True),
-            nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=dilations[1], dilation=dilations[1]),
+            nn.Conv2d(w, w2, kernel_size=3, stride=1, padding=dilations[1], dilation=dilations[1]),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 64, kernel_size=3, stride=1, padding=dilations[2], dilation=dilations[2]),
+            nn.Conv2d(w2, w2, kernel_size=3, stride=1, padding=dilations[2], dilation=dilations[2]),
             nn.ReLU(inplace=True),
         )
         # 逐通道输入归一（persistent=False：不进 state_dict，旧 checkpoint 严格加载兼容；
@@ -75,14 +81,14 @@ class FCQNet(nn.Module):
             chan_scale[0, -1, 0, 0] = 1.0 / 255.0
         self.register_buffer("_chan_scale", chan_scale, persistent=False)
         if self.compact:
-            self.explore_head_pooled = nn.Linear(64, 1)              # A_explore (1) 池化版
+            self.explore_head_pooled = nn.Linear(w2, 1)              # A_explore (1) 池化版
         else:
-            self.explore_head = nn.Conv2d(64, 1, kernel_size=1)      # A_explore (1,16,16)
-        self.pick_head = nn.Linear(64, 2)                            # A_pick (2)
-        self.deliver_head = nn.Linear(64, 1)                         # A_deliver (1)
-        self.value_head = nn.Linear(64, 1)                           # V(s) (1)
+            self.explore_head = nn.Conv2d(w2, 1, kernel_size=1)      # A_explore (1,16,16)
+        self.pick_head = nn.Linear(w2, 2)                            # A_pick (2)
+        self.deliver_head = nn.Linear(w2, 1)                         # A_deliver (1)
+        self.value_head = nn.Linear(w2, 1)                           # V(s) (1)
         if self.aux_head:
-            self.wall_completion_head = nn.Conv2d(64, 4, kernel_size=1)  # logits (4,16,16)
+            self.wall_completion_head = nn.Conv2d(w2, 4, kernel_size=1)  # logits (4,16,16)
 
     def forward(self, x_uint8: torch.Tensor, compute_aux: bool = True) -> Dict[str, torch.Tensor]:
         """前向。x_uint8: (B, C, 16, 16) uint8/float；返回 advantage (B,259|4) 等。

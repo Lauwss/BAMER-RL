@@ -61,7 +61,8 @@ class SMDPDQNAgent:
                  dist_channel: bool = False, dilated: bool = False,
                  dir_channel: bool = False,
                  device: Optional[str] = None, seed: int = 0,
-                 use_cuda_graph: bool = False, compact: bool = False):
+                 use_cuda_graph: bool = False, compact: bool = False,
+                 trunk_width: int = 32):
         self.device = torch.device(device) if device else torch.device(
             "cuda" if torch.cuda.is_available() else "cpu")
         torch.manual_seed(int(seed))
@@ -83,10 +84,12 @@ class SMDPDQNAgent:
         self._slot0_cell = None                        # slot0 ↔ 规则指定格（act 时绑定）
         self.online = FCQNet(in_channels=in_channels, aux_head=aux_head, use_gru=use_gru,
                              dist_channel=dist_channel, dilated=dilated,
-                             dir_channel=dir_channel, compact=self.compact).to(self.device)
+                             dir_channel=dir_channel, compact=self.compact,
+                             trunk_width=trunk_width).to(self.device)
         self.target = FCQNet(in_channels=in_channels, aux_head=aux_head, use_gru=use_gru,
                              dist_channel=dist_channel, dilated=dilated,
-                             dir_channel=dir_channel, compact=self.compact).to(self.device)
+                             dir_channel=dir_channel, compact=self.compact,
+                             trunk_width=trunk_width).to(self.device)
         self.target.load_state_dict(self.online.state_dict())
         for p in self.target.parameters():
             p.requires_grad_(False)

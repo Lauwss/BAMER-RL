@@ -1,0 +1,47 @@
+# 标准训练配方 v1（2026-11-24 定案，用户指令链：剪枝→最简架构转正→超参调优→降训练量）
+# 参考成绩：held-out 100 seeds 100% 成功 / 461.7 步（派送 29.5）——全项目最优。
+# 相对初始配方（2026-11-22 的 17ch+aux+dilated+shaping+160k）：
+#   输入通道 17→3、辅助头删除、膨胀主干删除、势能 shaping 删除、
+#   预算 160k→60k（训练量 −62.5%，结果逐位同数）、单 run ~8-10 分钟。
+# 课程：两阶段必要（单阶段 32% 崩坏）——stage0 教任务时机（20k 内教会）。
+# 探索：规则主导（frontier + fallback_unvisited + nearest），Q 只管任务时机。
+# 其余默认即配方（channel_keep=[12,13,16]、dist_channel、aux_head=False、
+# shape_potential=False、dilated_backbone=False、explore_rule=nearest、
+# stage0_options=15000、stage1_options=45000 均为 TrainConfig 默认值）。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: true
+swanlab_project: BAMER-RL
+swanlab_mode: cloud
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+learn_every: 2
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/standard_v1
+checkpoint_every_options: 10000
+smoke: false

@@ -54,8 +54,11 @@ class TrainConfig:
     """一次实验一个配置（algo/configs/*.yaml；字段名即 yaml 键）。"""
     # --- 课程（§6.2 三臂消融） ---
     arm: str = "C"                    # "A" 搜索预训练 / "B" 熵预训练 / "C" 从头直训
-    stage0_options: int = 40_000      # 阶段 0 option 预算（探索指标收敛即停，宁短勿长）
-    stage1_options: int = 120_000     # 阶段 1（或臂 C 全程）option 预算
+    # 预算默认（2026-11-24 转正，用户指令"训练量太大"）：batch-2 实证 60k 预算
+    # （15k+45k）与 160k 的 held-out 结果逐位同数（461.7/100%）——训练量砍 62.5%
+    # 零代价。复现旧预算须显式 stage0_options/stage1_options。
+    stage0_options: int = 15_000      # 阶段 0 option 预算（探索指标收敛即停，宁短勿长）
+    stage1_options: int = 45_000      # 阶段 1（或臂 C 全程）option 预算
     stage1_eps_restart: float = 0.05  # 阶段切换 ε 重启值
     stage1_lr: Optional[float] = None  # 可选：阶段切换降 lr（None = 保持）
     max_episodes_per_stage: int = 100000   # 保险丝
@@ -183,6 +186,10 @@ class TrainConfig:
     eps_end: float = 0.02
     eps_anneal_options: int = 20000
     capacity: int = 100_000
+    # trunk_width（剪枝，2026-11-24 用户确认立项）：主干通道数 (w, 2w, 2w)，
+    # 默认 32 = 原架构 32/64/64（逐位不变）。3 通道栈下骨干占参数量 99%——
+    # 这是最后一档模型大小杠杆（w=16 → 14.5k 参数）。
+    trunk_width: int = 32
     aux_head: bool = False            # 2026-11-24 转正关（no_aux 消融 100%/466）
     use_traj: bool = True             # False → 14 通道消融（默认 3 通道栈下轨迹
                                       # 通道被 channel_keep 裁掉，此开关仅影响张量
@@ -240,6 +247,8 @@ class TrainConfig:
             raise ValueError(f"repeat_penalty 须 >=0，得到 {self.repeat_penalty!r}")
         if self.explore_rule not in (None, "nearest", "nearest_band"):
             raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'，得到 {self.explore_rule!r}")
+        if not isinstance(self.trunk_width, int) or self.trunk_width < 4:
+            raise ValueError(f"trunk_width 须为 >=4 的整数，得到 {self.trunk_width!r}")
         if self.explore_granularity not in ("point", "cluster"):
             raise ValueError(f"explore_granularity 仅支持 'point'/'cluster'，得到 {self.explore_granularity!r}")
         if self.channel_keep is not None:
@@ -340,7 +349,7 @@ class Trainer:
             dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
             dir_channel=cfg.dir_channel,
             device=cfg.device, seed=int(cfg.seed), use_cuda_graph=cfg.cuda_graph,
-            compact=cfg.compact_actions)
+            compact=cfg.compact_actions, trunk_width=cfg.trunk_width)
         self.belief = BeliefState(n=self.n, max_range=cfg.lidar_max_range,
                                   scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel,
                                   use_dir=cfg.dir_channel)
