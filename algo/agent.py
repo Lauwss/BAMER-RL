@@ -62,7 +62,7 @@ class SMDPDQNAgent:
                  dir_channel: bool = False,
                  device: Optional[str] = None, seed: int = 0,
                  use_cuda_graph: bool = False, compact: bool = False,
-                 trunk_width: int = 32):
+                 trunk_width: int = 16):   # 2026-11-24 转正默认（network.py 注释）
         self.device = torch.device(device) if device else torch.device(
             "cuda" if torch.cuda.is_available() else "cpu")
         torch.manual_seed(int(seed))

@@ -1,13 +1,21 @@
 # 标准训练配方 v1（2026-11-24 定案，用户指令链：剪枝→最简架构转正→超参调优→降训练量）
-# 参考成绩：held-out 100 seeds 100% 成功 / 461.7 步（派送 29.5）——全项目最优。
+# 参考成绩：held-out 100 seeds 100% 成功 / 461.7 步（派送 29.5）——全项目最优
+#   （w32 参考 hp_ns_60k）。宽度转正 w16 默认后确认臂（本卡现值，2026-11-24）：
+#   100% / 463.6——搜寻 432.16 逐位同 w32（100/100 seeds），派送 +1.9（11/100
+#   seeds 仅派送段不同，噪声带 sd≈5.4 之内）；learn_steps 29,015 ≈ 29,013 单变量成立。
 # 相对初始配方（2026-11-22 的 17ch+aux+dilated+shaping+160k）：
 #   输入通道 17→3、辅助头删除、膨胀主干删除、势能 shaping 删除、
+#   宽度 trunk_width 32→16（14.5k 参数，−74%：nearest 配方下与 w32 评估行为
+#   逐位等价 100/100 seeds + 官方图同数，自由排序对照无劣势；复现 w32 须显式）、
 #   预算 160k→60k（训练量 −62.5%，结果逐位同数）、单 run ~8-10 分钟。
 # 课程：两阶段必要（单阶段 32% 崩坏）——stage0 教任务时机（20k 内教会）。
-# 探索：规则主导（frontier + fallback_unvisited + nearest），Q 只管任务时机。
+# 探索：规则主导（frontier + fallback_unvisited + nearest），Q 只管任务时机
+#   ——注意：零参数规则（Pick 优先→Deliver→唯一 Explore）与训练策略在评估
+#   分布上逐位同数（2026-11-24 对照，见 CHANGELOG）；RL 定位决策另行拍板。
 # 其余默认即配方（channel_keep=[12,13,16]、dist_channel、aux_head=False、
 # shape_potential=False、dilated_backbone=False、explore_rule=nearest、
-# stage0_options=15000、stage1_options=45000 均为 TrainConfig 默认值）。
+# trunk_width=16、stage0_options=15000、stage1_options=45000
+# 均为 TrainConfig 默认值）。
 arm: A
 stage1_eps_restart: 0.05
 

@@ -4,7 +4,8 @@
 架构（§4.1）：
     输入 (B, C, 16, 16) uint8 → float 逐通道归一化（类别小整数 0/1/2 → [0,1]；
     2026-11-22 起距离通道（若启用）序数值 /64，见 FCQNet docstring）
-    共享卷积主干：3 层 3×3 conv，s1 p1，通道 32/64/64，ReLU（空间恒 16×16）
+    共享卷积主干：3 层 3×3 conv，s1 p1，通道 (w,2w,2w)（trunk_width，默认 w=16
+    → 16/32/32；2026-11-24 转正，原架构 w=32 须显式），ReLU（空间恒 16×16）
     ├──【Explore 分支】1×1 conv → A_explore (1,16,16)：逐格优势（论文 score map 分支）
     ├──【池化分支】GAP → 向量 → 线性头 A_pick(2) / A_deliver(1) / V(s)(1)
     │                 （论文 terminal action 池化分支，1 输出推广为 3）
@@ -42,11 +43,13 @@ class FCQNet(nn.Module):
     def __init__(self, in_channels: int = 16, aux_head: bool = True, use_gru: bool = False,
                  dist_channel: bool = False, dilated: bool = False,
                  dir_channel: bool = False, compact: bool = False,
-                 trunk_width: int = 32):
+                 trunk_width: int = 16):
         super().__init__()
-        # trunk_width（剪枝，2026-11-24 用户确认立项）：主干三层的通道数
-        # (w, 2w, 2w)，默认 32 = 32/64/64（原架构，逐位不变）。宽度是最后一档
-        # 模型大小杠杆——3 通道栈下骨干占参数量 99%（56k/60.9k）。
+        # trunk_width（剪枝 2026-11-24 立项；同日转正默认 16，用户确认）：主干三层
+        # 的通道数 (w, 2w, 2w)。w=16 → 14.5k 参数（−74%）：nearest 配方下与 w32
+        # 评估行为逐位等价（100/100 seeds）+ 官方图同数，自由排序对照无劣势；
+        # 复现原架构须显式 trunk_width: 32。宽度是最后一档模型大小杠杆——
+        # 3 通道栈下骨干占参数量 99%（w32 时 56k/60.9k）。
         self.trunk_width = int(trunk_width)
         w, w2 = self.trunk_width, 2 * self.trunk_width
         # compact（D6 形式化，2026-11-23 用户确认立项；默认 False 逐位不变）：True =

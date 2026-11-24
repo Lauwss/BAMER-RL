@@ -186,10 +186,11 @@ class TrainConfig:
     eps_end: float = 0.02
     eps_anneal_options: int = 20000
     capacity: int = 100_000
-    # trunk_width（剪枝，2026-11-24 用户确认立项）：主干通道数 (w, 2w, 2w)，
-    # 默认 32 = 原架构 32/64/64（逐位不变）。3 通道栈下骨干占参数量 99%——
-    # 这是最后一档模型大小杠杆（w=16 → 14.5k 参数）。
-    trunk_width: int = 32
+    # trunk_width（剪枝 2026-11-24 立项；同日转正默认 16，用户确认）：主干通道数
+    # (w, 2w, 2w)。w=16 → 14.5k 参数（−74%）：nearest 配方下与 w32 评估行为
+    # 逐位等价（100/100 seeds）+ 官方图同数，自由排序对照无劣势；复现原架构
+    # 须显式 trunk_width: 32。
+    trunk_width: int = 16
     aux_head: bool = False            # 2026-11-24 转正关（no_aux 消融 100%/466）
     use_traj: bool = True             # False → 14 通道消融（默认 3 通道栈下轨迹
                                       # 通道被 channel_keep 裁掉，此开关仅影响张量
