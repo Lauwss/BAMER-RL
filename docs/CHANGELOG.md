@@ -2,6 +2,24 @@
 
 > 契约（M2.6）冻结后的任何语义变更须先经用户确认，再记入本文件并同步单测。
 
+## 2026-11-24 — 演示件：standard_v1 转正 checkpoint 前端回放（固定官方图 + 随机图 ×10）
+
+`demo/index.html`（自包含，双击即开）+ `demo/demo_data.js`（录制数据）+
+`tools/record_demo.py`（录制脚本）：转正 checkpoint（standard_v1
+`checkpoint_stage1_final.pt`，贪心 ε=0，device=cpu）在两套件上逐步回放——
+① 固定官方 PPT 赛图（场景确定性，**409 步 = 搜寻 370 + 派送 39**，与已发布
+baseline 逐位同数）；② 随机地图 **10 seeds（held-out 协议同款 braiding 0.8 +
+补环 U[25,50] + 随机布点，seed 取协议前 10 个）10/10 成功**，均值 477.1 步
+（195–655），与 held-out 全量统计同源。录制为评估侧特权（env 代理截获
+step），机器鼠算法侧输入不变，R1 不受影响；GT 墙线/布点仅作观众对照渲染。
+页面功能：播放/暂停/步进/拖动/变速（2–40 步/秒）、信念墙账本（黑=墙/灰=空/
+白=未知）+ 已探索格 + 当前 option 轨迹与目标 + 任务时机阶段徽章（搜寻/派送/
+完成）+ 事件时间线 + 逐决策合法候选数与 Q 统计 + 成绩单。校验：数据完整性
+（帧数=steps+1、逐帧信念无自由边与 GT 墙冲突、无误标墙、终帧送达一致）全过；
+Node DOM 桩全帧扫描（official 410 帧 + random 10 集抽样）运行时零错误、
+播放循环/套件切换/事件日志断言全过；matplotlib 按同约定离屏渲染 frame 28
+复核墙线/朝向几何映射。
+
 ## 2026-11-23 — explore_rule 训练侧消融入档：规则主导探索 60→100%（搜寻 −43%、repeat 减半）+ _rule_cells 单源 BFS 性能修复（吞吐 ×4，逐位等价）
 
 `explore_rule` 门控（None / "nearest" / "nearest_band"）接入 `legal_mask`/

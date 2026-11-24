@@ -11,3 +11,6 @@ swanlog/
 
 # 评估/调试产物（逐 seed CSV、失败渲染 PNG、临时脚本；数字摘要入 CHANGELOG/docs）
 output/
+
+# 演示回放数据（生成产物，tools/record_demo.py 可重录）
+demo/demo_data.js
