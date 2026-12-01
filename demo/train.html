@@ -106,13 +106,21 @@
           <option value="20">20 步/秒</option>
           <option value="40">40 步/秒</option>
         </select>
+        <select id="opt-speed" title="加速模式：每个 option 固定时长，整集时长 ≈ options × 时长">
+          <option value="0" selected>按步速播放</option>
+          <option value="40">加速 · 40ms/option</option>
+          <option value="80">加速 · 80ms/option</option>
+          <option value="150">加速 · 150ms/option</option>
+        </select>
         <label><input id="gt-toggle" type="checkbox"> 真实地图对照</label>
-        <label><input id="auto-next" type="checkbox"> 连续播放（自动下一集）</label>
+        <label><input id="auto-next" type="checkbox"> 连续播放</label>
       </div>
       <div class="ep-nav">
         <button id="btn-prev">◀ 上一集</button>
         <button id="btn-next">下一集 ▶</button>
+        <button id="btn-movie" title="从第 1 集起连续播放全部训练（episode = 时间轴）">▶▶ 看整段训练</button>
         <span class="label" id="ep-label"></span>
+        <span class="label" id="ep-dur"></span>
       </div>
     </section>
 
@@ -148,6 +156,7 @@
   <footer>
     <p><b>数据来源</b>：录制开启的示意训练（<code>record_episodes: true</code>，stage0 3000 + stage1 3000 options，standard_v1 配方缩小预算）。<code>algo/recorder.py</code> 的只读 env 代理逐 episode 记录全部低层步；<code>tools/export_train_demo.py</code> 导出本页数据。单测保证开启/关闭录制两路训练日志逐字节一致（零 RNG 消耗、语义不变）。</p>
     <p><b>阶段语义</b>：stage0 = 搜寻课程（找出全部 POI 即终止，奖励只含识别里程碑）；stage1 = 完整任务（随机 braided 地图，拾取并送达两台机器）。ε = 探索率：stage0 从 0.10 线性退火，阶段切换后恒 0.05；"ε 随机动作"表示该决策未经过 Q 网络（随机采样）。</p>
+    <p><b>加速播放（episode 当时间轴）</b>：右上"加速 · Nms/option"把每个 option（一次宏动作）压成固定时长——整集时长 ≈ options 数 × Nms，与步数无关；配合"连续播放"或 "▶▶ 看整段训练"，可把全部 episode 当一条时间轴快速看完（40ms/option 时整段约 4 分钟）。"按步速播放"保留逐步细看。</p>
     <p><b>信息封闭（R1）</b>：画面墙线是机器鼠的感知账本（黑=墙、浅灰=确认无墙、空白=未知）；"真实地图对照"仅供观众参考，不进入算法。</p>
   </footer>
 </div>
@@ -172,6 +181,9 @@ const stripCtx = $("strip").getContext("2d");
 
 const state = {
   ep: 0, step: 0, playing: false, speed: 10, showGT: false, autoNext: false,
+  mode: "step",          // "step" = 按步速；"option" = 每个 option 固定时长（加速）
+  optionMs: 0,           // option 模式：每个 option 占用的墙钟毫秒
+  dwell: null,           // 每帧停留时长（ms），进入 option 模式时构建
   frames: null, gt: null, options: null, meta: null, pendingAutoplay: false,
 };
 
@@ -207,10 +219,41 @@ function selectEpisode(i, opts) {
     state.gt = B.normalizeGt(payload.gt);
     state.options = payload.options;
     state.meta = meta;
+    buildDwell();
     goto(0);
-    drawCurves(); drawStrip(); updateEpPanel();
+    drawCurves(); drawStrip(); updateEpPanel(); updateDur();
     if (opts.autoplay) setPlay(true);
   });
+}
+
+/* ---- option 加速：每帧停留时长 = 所属 option 的固定切片 / 该 option 帧数 ---- */
+function buildDwell() {
+  if (!state.frames) return;
+  const n = state.frames.length;
+  const dwell = new Float32Array(n);
+  dwell.fill(100);                              // 初始帧（出生观察）等 100ms
+  if (!state.optionMs) { state.dwell = dwell; return; }
+  const bounds = {};
+  state.frames.forEach((f, i) => {
+    if (f.oi === null) return;
+    if (!bounds[f.oi]) bounds[f.oi] = [i, i];
+    else bounds[f.oi][1] = i;
+  });
+  Object.keys(bounds).forEach(k => {
+    const [a, b] = bounds[k], m = b - a + 1, d = state.optionMs / m;
+    for (let i = a; i <= b; i++) dwell[i] = d;
+  });
+  state.dwell = dwell;
+}
+function updateDur() {
+  if (!state.frames) { $("ep-dur").textContent = ""; return; }
+  if (state.mode === "option" && state.dwell) {
+    let ms = 0;
+    for (let i = 0; i < state.dwell.length; i++) ms += state.dwell[i];
+    $("ep-dur").textContent = `· 加速后整集约 ${(ms / 1000).toFixed(1)} 秒`;
+  } else {
+    $("ep-dur").textContent = "";
+  }
 }
 
 /* ---- 绘制 ---- */
@@ -372,7 +415,8 @@ function updatePanels() {
   } else {
     $("op-kind").textContent = B.kindLabel(o.k, o.t);
     $("op-detail").textContent =
-      `合法候选 ${o.n} 个（探索 ${o.ne}）· τ ${o.tau} 步 · 本 option 奖励 ${o.reward}`;
+      `第 ${f.oi + 1}/${state.options.length} 个 option · 合法候选 ${o.n} 个（探索 ${o.ne}）`
+      + ` · τ ${o.tau} 步 · 本 option 奖励 ${o.reward}`;
     const mode = o.rand ? "ε 随机动作（未过 Q）" : "Q 贪心";
     const q = o.q ? ` · Q 均值 ${o.q.q_mean.toFixed(2)} / 最大 ${o.q.q_max.toFixed(2)}` : "";
     $("op-q").textContent = `${mode} · ε ${o.eps}${q} · 累计回报 ${cumReward()}`;
@@ -413,11 +457,27 @@ function goto(k) {
 function tick(t) {
   if (state.playing) {
     if (lastT !== null) {
-      acc += (t - lastT) / 1000 * state.speed;
-      let adv = Math.floor(acc);
-      if (adv > 0) { acc -= adv; goto(state.step + adv); }
+      const dt = t - lastT;
+      if (state.mode === "option" && state.dwell) {
+        // 加速模式：按每帧停留时长推进（一集总时长 ≈ options × optionMs）
+        acc += dt;
+        let moved = false, guard = 0;
+        while (state.step < state.frames.length - 1
+               && acc >= state.dwell[state.step] && guard < 600) {
+          acc -= state.dwell[state.step];
+          state.step++; moved = true; guard++;
+        }
+        if (guard >= 600) acc = 0;       // 后台标签页恢复等长暂停：丢弃积压
+        if (moved) goto(state.step);     // 每 tick 只重绘一次
+        if (state.step >= state.frames.length - 1) acc = 0;
+      } else {
+        acc += dt / 1000 * state.speed;
+        let adv = Math.floor(acc);
+        if (adv > 0) { acc -= adv; goto(state.step + adv); }
+      }
       const atEnd = state.step >= state.frames.length - 1;
       if (atEnd && state.autoNext && state.ep < N_EP - 1) {
+        acc = 0;
         selectEpisode(state.ep + 1, { autoplay: true });
       } else if (atEnd) {
         setPlay(false);
@@ -429,7 +489,7 @@ function tick(t) {
 }
 function setPlay(on) {
   state.playing = on; $("btn-play").textContent = on ? "⏸" : "▶";
-  if (on && state.step >= state.frames.length - 1) goto(0);
+  if (on) { acc = 0; if (state.step >= state.frames.length - 1) goto(0); }
 }
 
 /* ---- 交互 ---- */
@@ -442,6 +502,18 @@ $("slider").oninput    = e => { setPlay(false); goto(+e.target.value); };
 $("speed").onchange    = e => { state.speed = +e.target.value; };
 $("gt-toggle").onchange = e => { state.showGT = e.target.checked; draw(); };
 $("auto-next").onchange = e => { state.autoNext = e.target.checked; };
+$("opt-speed").onchange = e => {
+  state.optionMs = +e.target.value;
+  state.mode = state.optionMs > 0 ? "option" : "step";
+  acc = 0;
+  buildDwell(); updateDur();
+};
+$("btn-movie").onclick = () => {
+  $("auto-next").checked = true; state.autoNext = true;
+  if (!state.optionMs) { $("opt-speed").value = "80"; $("opt-speed").onchange({ target: { value: "80" } }); }
+  setPlay(false);
+  selectEpisode(0, { autoplay: true });
+};
 $("btn-prev").onclick  = () => { setPlay(false); selectEpisode(state.ep - 1); };
 $("btn-next").onclick  = () => { setPlay(false); selectEpisode(state.ep + 1); };
 document.addEventListener("keydown", ev => {
