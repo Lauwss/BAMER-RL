@@ -60,6 +60,21 @@
   .legend { margin-top: 8px; font-size: 12.5px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
   #loading { color: var(--muted); font-size: 13px; }
+  /* 右侧大号状态卡（第几轮 / 步数 / 奖励） */
+  .status-card { border: 2px solid var(--ink); border-radius: 8px; padding: 14px 16px; }
+  .ep-big { font-size: 20px; font-weight: 700; color: var(--muted); }
+  .ep-big b { font-size: 38px; color: var(--accent); line-height: 1; }
+  .ep-total { color: var(--muted); font-size: 13px; font-weight: 400; }
+  .big-row { display: flex; align-items: baseline; gap: 10px; margin-top: 12px; }
+  .big-k { color: var(--muted); font-size: 14px; width: 36px; }
+  .big-num { font-size: 36px; font-weight: 700; line-height: 1.05; }
+  .big-step { color: var(--accent); }
+  .big-reward { color: var(--warn); }
+  .big-sub { color: var(--muted); font-size: 12.5px; }
+  .cur-big { font-size: 15px; font-weight: 600; margin: 2px 0 8px; color: var(--muted); }
+  .cur-big b { color: var(--accent); font-size: 18px; }
+  .cur-big .rw { color: var(--warn); font-size: 18px; }
+  .cur-big .ep { color: var(--ink); font-size: 18px; }
 </style>
 </head>
 <body>
@@ -69,25 +84,6 @@
     <div class="meta" id="head-meta"></div>
     <div class="meta">← <a href="index.html">返回评估演示（固定图 + 随机图）</a></div>
   </header>
-
-  <section class="curves">
-    <div class="panel">
-      <h3>训练总览（点击曲线或条带跳转到对应 episode）</h3>
-      <div class="series-bar" id="series-bar"></div>
-      <canvas id="curves" width="1040" height="230"></canvas>
-      <div class="stage-label" id="stage-label"></div>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <h3>全部 episodes（绿=阶段成功终止 · 红=超时 · 高度∝步数）</h3>
-      <canvas id="strip" width="1040" height="46"></canvas>
-      <div class="legend">
-        <span><i style="background:#059669"></i>stage1 成功</span>
-        <span><i style="background:#86efac"></i>stage0 搜寻课程终止</span>
-        <span><i style="background:#dc2626"></i>超时截断</span>
-        <span><i style="background:#9ca3af"></i>其它</span>
-      </div>
-    </div>
-  </section>
 
   <main>
     <section class="stage">
@@ -131,11 +127,16 @@
     </section>
 
     <aside>
+      <div class="panel status-card">
+        <div class="ep-big">第 <b id="big-ep">1</b> 轮 <span class="ep-total">/ 共 <span id="big-ep-total">0</span> 轮</span></div>
+        <div class="big-row"><span class="big-k">步数</span><b class="big-num big-step" id="big-step">0</b><span class="big-sub" id="big-step-total">/ 0 步</span></div>
+        <div class="big-row"><span class="big-k">奖励</span><b class="big-num big-reward" id="big-reward">+0</b><span class="big-sub" id="big-reward-final">本集最终 —</span></div>
+        <div class="stat-line" style="margin-top:10px"><span class="badge" id="ep-stage">阶段</span>
+          <span id="ep-id" style="margin-left:8px"></span></div>
+      </div>
       <div class="panel">
         <h3>本集（训练指标）</h3>
-        <div class="stat-line"><span class="badge" id="ep-stage">阶段</span>
-          <span id="ep-id" style="margin-left:8px"></span></div>
-        <div class="kv" style="margin-top:8px" id="ep-kv"></div>
+        <div class="kv" id="ep-kv"></div>
       </div>
       <div class="panel" id="option-box">
         <h3>当前决策（option）</h3>
@@ -158,6 +159,26 @@
       </div>
     </aside>
   </main>
+
+  <section class="curves">
+    <div class="panel">
+      <h3>训练信息 · 总览曲线（点击曲线或条带跳转到对应 episode）</h3>
+      <div class="cur-big" id="cur-big"></div>
+      <div class="series-bar" id="series-bar"></div>
+      <canvas id="curves" width="1040" height="230"></canvas>
+      <div class="stage-label" id="stage-label"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h3>全部 episodes（绿=阶段成功终止 · 红=超时 · 高度∝步数）</h3>
+      <canvas id="strip" width="1040" height="46"></canvas>
+      <div class="legend">
+        <span><i style="background:#059669"></i>stage1 成功</span>
+        <span><i style="background:#86efac"></i>stage0 搜寻课程终止</span>
+        <span><i style="background:#dc2626"></i>超时截断</span>
+        <span><i style="background:#9ca3af"></i>其它</span>
+      </div>
+    </div>
+  </section>
 
   <footer>
     <p><b>数据来源</b>：录制开启的示意训练（<code>record_episodes: true</code>，stage0 3000 + stage1 3000 options，standard_v1 配方缩小预算）。<code>algo/recorder.py</code> 的只读 env 代理逐 episode 记录全部低层步；<code>tools/export_train_demo.py</code> 导出本页数据。单测保证开启/关闭录制两路训练日志逐字节一致（零 RNG 消耗、语义不变）。</p>
@@ -285,14 +306,14 @@ function draw() {
 
 /* ---- 训练总览曲线 ---- */
 const SERIES = [
-  { key: "steps", label: "步数", color: "#2563eb", pick: e => e.steps, unit: false },
-  { key: "reward", label: "奖励", color: "#d97706", pick: e => e.reward, unit: false },
+  { key: "steps", label: "步数", color: "#2563eb", pick: e => e.steps, unit: false, lw: 2.2 },
+  { key: "reward", label: "奖励", color: "#d97706", pick: e => e.reward, unit: false, lw: 2.2 },
   { key: "success", label: "成功率（窗 20）", color: "#059669", pick: null, unit: true },
   { key: "eps", label: "ε", color: "#7c3aed", pick: e => e.epsilon, unit: true },
   { key: "td", label: "td_loss", color: "#6b7280",
     pick: e => (typeof e.td_loss === "number" ? e.td_loss : null), unit: false },
 ];
-const enabled = { steps: true, reward: false, success: true, eps: true, td: false };
+const enabled = { steps: true, reward: true, success: true, eps: true, td: false };
 const CM = { l: 12, r: 12, t: 12, b: 20 };   // 曲线画布边距
 
 function rollingSuccess() {
@@ -336,7 +357,7 @@ function drawCurves() {
     if (s.unit) { lo = 0; hi = 1; }
     if (!isFinite(lo)) return;
     if (lo === hi) { hi = lo + 1; }
-    c.strokeStyle = s.color; c.lineWidth = 1.5; c.beginPath();
+    c.strokeStyle = s.color; c.lineWidth = s.lw || 1.5; c.beginPath();
     let started = false;
     vals.forEach((v, i) => {
       if (v === null || v === undefined || isNaN(v)) { started = false; return; }
@@ -398,6 +419,9 @@ function updateEpPanel() {
   $("ep-stage").className = "badge" + (m.stage === "stage0" ? "" : " s1") + (m.terminated ? "" : " fail");
   $("ep-id").textContent = `episode #${m.i} · seed ${m.seed}`;
   $("ep-label").textContent = `正在回放：episode #${m.i}（${m.stage}）· ${m.steps} 步`;
+  $("cur-big").innerHTML =
+    `第 <span class="ep">${m.i + 1}</span> 轮（${m.stage === "stage0" ? "阶段0" : "阶段1"}）`
+    + ` · 步数 <b>${m.steps}</b> · 奖励 <span class="rw">${fmtSigned(m.reward)}</span>`;
   $("ep-kv").innerHTML = [
     ["总步数", m.steps], ["options", m.options],
     ["奖励", fmt(m.reward)], ["搜寻步", fmt(m.search_steps)],
@@ -417,9 +441,17 @@ function currentOption() {
 }
 function updatePanels() {
   const last = state.frames.length - 1;
+  const m = state.meta;
   $("st-step").textContent = state.step;
   $("st-total").textContent = last;
   $("slider").value = state.step;
+  // 大号状态卡：第几轮 / 当前步数 / 当前累计奖励（本集最终奖励为对照）
+  $("big-ep").textContent = m ? m.i + 1 : state.ep + 1;
+  $("big-ep-total").textContent = N_EP;
+  $("big-step").textContent = state.step;
+  $("big-step-total").textContent = `/ ${last} 步`;
+  $("big-reward").textContent = fmtSigned(cumReward());
+  $("big-reward-final").textContent = m ? `本集最终 ${fmtSigned(m.reward)}` : "";
   const f = state.frames[state.step];
   const dlq = f.dl[0], dlz = f.dl[1];
   $("st-qy").innerHTML = dlq ? "已送达 ✓" : (f.id[0] ? "已识别" : "未识别");
@@ -438,7 +470,7 @@ function updatePanels() {
       + ` · τ ${o.tau} 步 · 本 option 奖励 ${o.reward}`;
     const mode = o.rand ? "ε 随机动作（未过 Q）" : "Q 贪心";
     const q = o.q ? ` · Q 均值 ${o.q.q_mean.toFixed(2)} / 最大 ${o.q.q_max.toFixed(2)}` : "";
-    $("op-q").textContent = `${mode} · ε ${o.eps}${q} · 累计回报 ${cumReward()}`;
+    $("op-q").textContent = `${mode} · ε ${o.eps}${q} · 累计回报 ${fmtSigned(cumReward())}`;
   }
 
   // 事件时间线
@@ -455,7 +487,11 @@ function updatePanels() {
 function cumReward() {
   let s = 0;
   state.options.forEach(o => { if (o.i1 !== null && o.i1 < state.step) s += o.reward; });
-  return s.toFixed(0);
+  return s;
+}
+function fmtSigned(v) {
+  const n = Math.round(v);
+  return (n >= 0 ? "+" : "") + n;
 }
 const evCache = new Map();
 function eventList(epIndex) {
