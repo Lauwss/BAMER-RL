@@ -264,9 +264,10 @@ function draw() {
       ctx.stroke();
     }
   }
-  // 外框（场景边界恒为墙）
+  // 外框（场景边界恒为墙；strokeRect 左上角 = 顶行 cy(N-1)，此前误用底行 cy(0)
+  // 导致顶边画在倒数第二行边界、其余边出画布被裁——2026-12-01 修复）
   ctx.strokeStyle = INK; ctx.lineWidth = 3;
-  ctx.strokeRect(cx(0), cy(0), N * CELL, N * CELL);
+  ctx.strokeRect(cx(0), cy(N - 1), N * CELL, N * CELL);
 
   // GT 对照：未知真实墙（红虚线）
   if (state.showGT && gt) {
