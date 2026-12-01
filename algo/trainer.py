@@ -230,6 +230,12 @@ class TrainConfig:
     out_dir: str = "algo/runs/exp"
     checkpoint_every_options: int = 10_000
     smoke: bool = False               # 冒烟模式：更密日志（不影响语义）
+    # --- 训练过程录制（2026-12-01，用户确认立项："每一个 episode 的执行过程"）---
+    # True 时经 algo/recorder.py 的只读 env 代理逐 episode 录制逐步轨迹到
+    # record/episodes.jsonl（+ record/mini_eval.csv）。只读、零 RNG 消耗；
+    # 默认 False 时训练逐位不变（录制仅写 out_dir 文件，不改语义）。
+    record_episodes: bool = False
+    record_dir: str = ""              # 空 = <out_dir>/record
 
     def validate(self) -> None:
         if self.arm not in ("A", "B", "C"):
@@ -358,6 +364,7 @@ class Trainer:
                                  lazy_replan=cfg.lazy_replan,
                                  cluster_sweep=cfg.cluster_sweep)
         self.env: Optional[BamerEnv] = None
+        self._rec = None           # 训练过程录制器（record_episodes=False 恒 None）
         self._fixed_maze = None    # maze_fixed 时的共享迷宫实例（懒构建）
         self.reward_fn: Callable = self._reward_full
         # 当前 stage 生效的探索规则（Hybrid 分 stage 门控；__init__ 给默认，
@@ -513,6 +520,15 @@ class Trainer:
         override = self.cfg.stage0_rule if stage_idx == 0 else self.cfg.stage1_rule
         self._rule_now = self.cfg.explore_rule if override is None else override
         self.env = self._build_env(stage["env_curriculum"], stage["name"])
+        # 训练过程录制（2026-12-01）：只读代理包裹 env，逐 episode 落盘轨迹。
+        # 默认关闭时 _rec=None、env 原样，训练路径逐位不变。
+        self._rec = None
+        if self.cfg.record_episodes:
+            from .recorder import TrainingRecorder
+            rec_dir = self.cfg.record_dir or os.path.join(self.cfg.out_dir, "record")
+            self._rec = TrainingRecorder(self.env, self.belief, rec_dir)
+            self.env = self._rec
+            print(f"[录制] 训练轨迹 → {self._rec.spool_path}")
         self.monitor.log_stage(stage_idx, stage["name"])
         self.stage_options_done = 0
         self._last_ckpt_at = self.agent.options_seen
@@ -527,6 +543,8 @@ class Trainer:
                 and episodes_this_stage < self.cfg.max_episodes_per_stage:
             seed = int(self._env_seed_rng.integers(0, 2 ** 31 - 1))
             row = self._run_episode(seed)
+            if self._rec is not None:
+                self._rec.finish_episode(row)
             episodes_this_stage += 1
             self.episodes_done += 1
             self._episode_rows.append(row)
@@ -584,6 +602,8 @@ class Trainer:
             # 走过的格写入 visited，执行后再取会把本路径自身算作"已探索"。
             visited_before = set(self.belief.visited)
 
+            if self._rec is not None:      # 训练过程录制：决策即录（只读）
+                self._rec.begin_option(action, mask, self.agent)
             result = self.executor.run(self.env, action)
             move_steps += max(len(result.path) - 1, 0)
             this_repeat = _repeat_moves(result.path, visited_before)
@@ -607,6 +627,9 @@ class Trainer:
             # 可换效率）。默认 0 = 逐位不变。
             if cfg.repeat_penalty > 0:
                 reward -= cfg.repeat_penalty * this_repeat
+
+            if self._rec is not None:      # 训练过程录制：option 收尾（τ/奖励/结果）
+                self._rec.end_option(result, reward)
 
             self.agent.observe(s, action, reward, s2, result.steps,
                                result.terminated, mask, mask2, gt_south, gt_west)
@@ -699,6 +722,8 @@ class Trainer:
               f"success={summary.success_rate:.2f} "
               f"explored={summary.mean_explored_ratio:.2%} "
               f"steps={summary.mean_total_steps if summary.mean_total_steps is not None else '-'}")
+        if self._rec is not None:          # 录制开启时 mini-eval 结果落盘（曲线打点）
+            self._rec.log_mini_eval(self.agent.options_seen, summary)
 
     # ---------- 产物 ----------
     def _save_checkpoint(self, stage: str, final: bool = False) -> None:

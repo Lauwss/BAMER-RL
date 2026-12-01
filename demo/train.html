@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BAMER 机器鼠 · 训练过程回放</title>
+<style>
+  :root {
+    --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #ffffff;
+    --accent: #2563eb; --ok: #059669; --warn: #d97706; --bad: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 24px 48px; background: var(--bg); color: var(--ink);
+    font: 14px/1.55 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  header h1 { font-size: 20px; margin: 0 0 4px; }
+  header .meta { color: var(--muted); font-size: 12.5px; }
+  header .meta a { color: var(--accent); text-decoration: none; }
+  .panel { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  .panel h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  section.curves { margin-top: 14px; }
+  .series-bar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .series-bar label { cursor: pointer; user-select: none; }
+  .series-bar i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  canvas { border: 1px solid var(--line); border-radius: 6px; background: #fcfcfd; max-width: 100%; }
+  #curves, #strip { cursor: pointer; display: block; }
+  .stage-label { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  main { display: flex; gap: 18px; align-items: flex-start; margin-top: 14px; }
+  .stage { flex: 0 0 auto; }
+  .controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .controls button {
+    min-width: 34px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 5px;
+    background: #fff; cursor: pointer; font-size: 13px;
+  }
+  .controls button:hover { border-color: var(--accent); }
+  .controls input[type=range] { flex: 1 1 180px; }
+  .controls select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; }
+  .controls label { font-size: 13px; color: var(--muted); user-select: none; cursor: pointer; }
+  .ep-nav { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; }
+  .ep-nav button { min-width: 30px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 5px;
+                   background: #fff; cursor: pointer; }
+  .ep-nav .label { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
+  aside { flex: 1 1 330px; min-width: 300px; display: flex; flex-direction: column; gap: 12px; }
+  .badge { display: inline-block; padding: 1px 10px; border-radius: 10px; font-size: 12.5px; color: #fff; background: var(--accent); }
+  .badge.s1 { background: var(--ok); }
+  .badge.fail { background: var(--bad); }
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; font-size: 13px; }
+  .kv .k { color: var(--muted); }
+  .stat-line { margin-top: 8px; font-size: 13.5px; }
+  #option-box div { font-size: 13px; margin-top: 2px; }
+  #option-box .kind { font-size: 15px; font-weight: 600; }
+  #event-log { font-size: 12.5px; max-height: 170px; overflow-y: auto; }
+  #event-log div { padding: 1px 0; color: var(--muted); }
+  #event-log div.hot { color: var(--ink); font-weight: 600; }
+  footer { margin-top: 26px; padding-top: 12px; border-top: 1px solid var(--line);
+           color: var(--muted); font-size: 12.5px; }
+  footer p { margin: 4px 0; }
+  .legend { margin-top: 8px; font-size: 12.5px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  #loading { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>BAMER 机器鼠 · 训练过程回放</h1>
+    <div class="meta" id="head-meta"></div>
+    <div class="meta">← <a href="index.html">返回评估演示（固定图 + 随机图）</a></div>
+  </header>
+
+  <section class="curves">
+    <div class="panel">
+      <h3>训练总览（点击曲线或条带跳转到对应 episode）</h3>
+      <div class="series-bar" id="series-bar"></div>
+      <canvas id="curves" width="1040" height="230"></canvas>
+      <div class="stage-label" id="stage-label"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h3>全部 episodes（绿=阶段成功终止 · 红=超时 · 高度∝步数）</h3>
+      <canvas id="strip" width="1040" height="46"></canvas>
+      <div class="legend">
+        <span><i style="background:#059669"></i>stage1 成功</span>
+        <span><i style="background:#86efac"></i>stage0 搜寻课程终止</span>
+        <span><i style="background:#dc2626"></i>超时截断</span>
+        <span><i style="background:#9ca3af"></i>其它</span>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <section class="stage">
+      <canvas id="maze" width="640" height="640"></canvas>
+      <div class="controls">
+        <button id="btn-first" title="回到开头">⏮</button>
+        <button id="btn-back" title="后退 10 步">−10</button>
+        <button id="btn-play" title="播放/暂停">▶</button>
+        <button id="btn-fwd" title="前进 10 步">+10</button>
+        <button id="btn-last" title="跳到结尾">⏭</button>
+        <input id="slider" type="range" min="0" max="1" value="0">
+        <select id="speed">
+          <option value="2">2 步/秒</option>
+          <option value="5">5 步/秒</option>
+          <option value="10" selected>10 步/秒</option>
+          <option value="20">20 步/秒</option>
+          <option value="40">40 步/秒</option>
+        </select>
+        <label><input id="gt-toggle" type="checkbox"> 真实地图对照</label>
+        <label><input id="auto-next" type="checkbox"> 连续播放（自动下一集）</label>
+      </div>
+      <div class="ep-nav">
+        <button id="btn-prev">◀ 上一集</button>
+        <button id="btn-next">下一集 ▶</button>
+        <span class="label" id="ep-label"></span>
+      </div>
+    </section>
+
+    <aside>
+      <div class="panel">
+        <h3>本集（训练指标）</h3>
+        <div class="stat-line"><span class="badge" id="ep-stage">阶段</span>
+          <span id="ep-id" style="margin-left:8px"></span></div>
+        <div class="kv" style="margin-top:8px" id="ep-kv"></div>
+      </div>
+      <div class="panel" id="option-box">
+        <h3>当前决策（option）</h3>
+        <div class="kind" id="op-kind">—</div>
+        <div id="op-detail">—</div>
+        <div id="op-q" style="color:#6b7280"></div>
+      </div>
+      <div class="panel">
+        <h3>当前状态</h3>
+        <div class="stat-line">步 <b id="st-step">0</b> / <span id="st-total">0</span>
+          <span id="st-carry" style="margin-left:10px;color:#6b7280"></span></div>
+        <div class="kv" style="margin-top:6px">
+          <span class="k">屈原</span><span id="st-qy">未识别</span>
+          <span class="k">昭君</span><span id="st-zj">未识别</span>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>事件时间线</h3>
+        <div id="event-log"></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    <p><b>数据来源</b>：录制开启的示意训练（<code>record_episodes: true</code>，stage0 3000 + stage1 3000 options，standard_v1 配方缩小预算）。<code>algo/recorder.py</code> 的只读 env 代理逐 episode 记录全部低层步；<code>tools/export_train_demo.py</code> 导出本页数据。单测保证开启/关闭录制两路训练日志逐字节一致（零 RNG 消耗、语义不变）。</p>
+    <p><b>阶段语义</b>：stage0 = 搜寻课程（找出全部 POI 即终止，奖励只含识别里程碑）；stage1 = 完整任务（随机 braided 地图，拾取并送达两台机器）。ε = 探索率：stage0 从 0.10 线性退火，阶段切换后恒 0.05；"ε 随机动作"表示该决策未经过 Q 网络（随机采样）。</p>
+    <p><b>信息封闭（R1）</b>：画面墙线是机器鼠的感知账本（黑=墙、浅灰=确认无墙、空白=未知）；"真实地图对照"仅供观众参考，不进入算法。</p>
+  </footer>
+</div>
+
+<script src="player.js"></script>
+<script src="train_data/index.js"></script>
+<script>
+"use strict";
+const IDX = window.TRAIN_INDEX;
+const B = window.BAMER;
+if (!IDX) {
+  document.body.innerHTML = '<div style="padding:40px;font:16px system-ui">' +
+    '训练数据未导出：先运行 <code>python tools/export_train_demo.py --run &lt;run_dir&gt;</code> 生成 demo/train_data/。</div>';
+  throw new Error("TRAIN_INDEX missing");
+}
+
+const N_EP = IDX.episodes.length;
+const $ = id => document.getElementById(id);
+const ctx = $("maze").getContext("2d");
+const curvesCtx = $("curves").getContext("2d");
+const stripCtx = $("strip").getContext("2d");
+
+const state = {
+  ep: 0, step: 0, playing: false, speed: 10, showGT: false, autoNext: false,
+  frames: null, gt: null, options: null, meta: null, pendingAutoplay: false,
+};
+
+/* ---- 分块加载 ---- */
+const chunkStore = {};
+const waiters = {};
+window.TRAIN_CHUNK = function (k, payload) {
+  chunkStore[k] = payload;
+  (waiters[k] || []).forEach(fn => fn());
+  waiters[k] = [];
+};
+function loadChunk(k, cb) {
+  if (chunkStore[k]) { cb(); return; }
+  waiters[k] = waiters[k] || [];
+  waiters[k].push(cb);
+  if (waiters[k].length > 1) return;          // 已在加载
+  const s = document.createElement("script");
+  s.src = "train_data/chunk_" + String(k).padStart(3, "0") + ".js";
+  s.onerror = () => { $("loading") && ($("loading").textContent = "分块加载失败: " + s.src); };
+  document.head.appendChild(s);
+}
+
+/* ---- episode 选择 ---- */
+function selectEpisode(i, opts) {
+  opts = opts || {};
+  if (!isFinite(i)) return;
+  i = Math.max(0, Math.min(N_EP - 1, i));
+  state.ep = i;
+  const meta = IDX.episodes[i];
+  loadChunk(meta.chunk, () => {
+    const payload = chunkStore[meta.chunk][meta.pos];
+    state.frames = B.normalizeFrames(payload.frames, { delta: true });
+    state.gt = B.normalizeGt(payload.gt);
+    state.options = payload.options;
+    state.meta = meta;
+    goto(0);
+    drawCurves(); drawStrip(); updateEpPanel();
+    if (opts.autoplay) setPlay(true);
+  });
+}
+
+/* ---- 绘制 ---- */
+function draw() {
+  const oi = state.frames[state.step].oi;
+  const target = (oi !== null && state.options[oi]) ? state.options[oi].t : null;
+  B.drawMaze(ctx, { frames: state.frames, gt: state.gt }, state.step,
+             { showGT: state.showGT, target: target });
+}
+
+/* ---- 训练总览曲线 ---- */
+const SERIES = [
+  { key: "steps", label: "步数", color: "#2563eb", pick: e => e.steps, unit: false },
+  { key: "reward", label: "奖励", color: "#d97706", pick: e => e.reward, unit: false },
+  { key: "success", label: "成功率（窗 20）", color: "#059669", pick: null, unit: true },
+  { key: "eps", label: "ε", color: "#7c3aed", pick: e => e.epsilon, unit: true },
+  { key: "td", label: "td_loss", color: "#6b7280",
+    pick: e => (typeof e.td_loss === "number" ? e.td_loss : null), unit: false },
+];
+const enabled = { steps: true, reward: false, success: true, eps: true, td: false };
+const CM = { l: 12, r: 12, t: 12, b: 20 };   // 曲线画布边距
+
+function rollingSuccess() {
+  const win = 20, out = [];
+  let ok = 0;
+  for (let i = 0; i < N_EP; i++) {
+    if (IDX.episodes[i].terminated) ok++;
+    if (i >= win && IDX.episodes[i - win].terminated) ok--;
+    out.push(ok / Math.min(i + 1, win));
+  }
+  return out;
+}
+const ROLL = rollingSuccess();
+function seriesValues(s) {
+  if (s.key === "success") return ROLL;
+  return IDX.episodes.map(e => s.pick(e));
+}
+function xAt(i) { return CM.l + (N_EP <= 1 ? 0 : i / (N_EP - 1) * (1040 - CM.l - CM.r)); }
+function epIndexForOptions(optSeen) {
+  let cum = 0;
+  for (let i = 0; i < N_EP; i++) { cum += IDX.episodes[i].options; if (cum >= optSeen) return i; }
+  return N_EP - 1;
+}
+function drawCurves() {
+  const c = curvesCtx, W = 1040, H = 230;
+  c.clearRect(0, 0, W, H);
+  const y0 = CM.t, y1 = H - CM.b;
+  // 阶段分界阴影
+  const s1 = IDX.meta.stage_starts ? IDX.meta.stage_starts.stage1 : null;
+  if (s1 !== null && s1 !== undefined && s1 > 0) {
+    c.fillStyle = "#f3f4f6";
+    c.fillRect(xAt(s1), y0, xAt(N_EP - 1) - xAt(s1), y1 - y0);
+  }
+  // 系列
+  let labelY = y0 + 12;
+  SERIES.forEach(s => {
+    if (!enabled[s.key]) return;
+    const vals = seriesValues(s);
+    let lo = Infinity, hi = -Infinity;
+    vals.forEach(v => { if (v !== null && v !== undefined && !isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+    if (s.unit) { lo = 0; hi = 1; }
+    if (!isFinite(lo)) return;
+    if (lo === hi) { hi = lo + 1; }
+    c.strokeStyle = s.color; c.lineWidth = 1.5; c.beginPath();
+    let started = false;
+    vals.forEach((v, i) => {
+      if (v === null || v === undefined || isNaN(v)) { started = false; return; }
+      const y = y1 - (v - lo) / (hi - lo) * (y1 - y0);
+      if (!started) { c.moveTo(xAt(i), y); started = true; } else c.lineTo(xAt(i), y);
+    });
+    c.stroke();
+    c.fillStyle = s.color; c.font = "11px sans-serif"; c.textAlign = "left";
+    c.fillText(`${s.label} ${lo.toFixed(1)}~${hi.toFixed(1)}`, CM.l + 2, labelY);
+    labelY += 13;
+  });
+  // mini-eval 打点（成功率，方块）
+  if (enabled.success && IDX.miniEval && IDX.miniEval.length) {
+    c.fillStyle = "#065f46";
+    IDX.miniEval.forEach(r => {
+      if (r.success_rate === null) return;
+      const i = epIndexForOptions(r.options);
+      const y = y1 - r.success_rate * (y1 - y0);
+      c.fillRect(xAt(i) - 3, y - 3, 6, 6);
+    });
+  }
+  // 当前集竖线
+  c.strokeStyle = "#111827"; c.lineWidth = 1; c.setLineDash([3, 3]);
+  c.beginPath(); c.moveTo(xAt(state.ep), y0); c.lineTo(xAt(state.ep), y1); c.stroke();
+  c.setLineDash([]);
+  // 轴
+  c.strokeStyle = "#d1d5db"; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(CM.l, y1); c.lineTo(W - CM.r, y1); c.stroke();
+  c.fillStyle = "#6b7280"; c.font = "11px sans-serif";
+  c.textAlign = "left"; c.fillText(`episode 0`, CM.l, H - 5);
+  c.textAlign = "right"; c.fillText(`episode ${N_EP - 1}`, W - CM.r, H - 5);
+}
+
+function drawStrip() {
+  const c = stripCtx, W = 1040, H = 46;
+  c.clearRect(0, 0, W, H);
+  const n = N_EP, maxSteps = Math.max(...IDX.episodes.map(e => e.steps), 1);
+  const bw = (W - 2) / n;
+  IDX.episodes.forEach((e, i) => {
+    const h = Math.max(2, e.steps / maxSteps * (H - 8));
+    c.fillStyle = e.truncated ? "#dc2626"
+      : e.terminated ? (e.stage === "stage0" ? "#86efac" : "#059669") : "#9ca3af";
+    c.fillRect(1 + i * bw, H - 4 - h, Math.max(1, bw - 0.6), h);
+  });
+  // 当前集标记
+  c.fillStyle = "#111827";
+  c.fillRect(1 + state.ep * bw, 0, Math.max(2, bw), 2);
+  c.fillRect(1 + state.ep * bw, H - 2, Math.max(2, bw), 2);
+}
+
+/* ---- 面板 ---- */
+function fmt(v, digits) {
+  if (v === null || v === undefined || v === "" || (typeof v === "number" && isNaN(v))) return "—";
+  return typeof v === "number" ? v.toFixed(digits === undefined ? 1 : digits) : v;
+}
+function updateEpPanel() {
+  const m = state.meta;
+  $("ep-stage").textContent = m.stage === "stage0" ? "阶段0 · 搜寻课程" : "阶段1 · 完整任务";
+  $("ep-stage").className = "badge" + (m.stage === "stage0" ? "" : " s1") + (m.terminated ? "" : " fail");
+  $("ep-id").textContent = `episode #${m.i} · seed ${m.seed}`;
+  $("ep-label").textContent = `正在回放：episode #${m.i}（${m.stage}）· ${m.steps} 步`;
+  $("ep-kv").innerHTML = [
+    ["总步数", m.steps], ["options", m.options],
+    ["奖励", fmt(m.reward)], ["搜寻步", fmt(m.search_steps)],
+    ["探索率", (m.explored_ratio * 100).toFixed(0) + "%"],
+    ["墙知识", (m.wall_knowledge * 100).toFixed(0) + "%"],
+    ["repeat 率", fmt(m.repeat_ratio, 3)],
+    ["信息增益/步", fmt(m.info_gain_per_move, 3)],
+    ["mean_loss", fmt(m.mean_loss, 1)], ["td_loss", fmt(m.td_loss, 1)],
+    ["q_mean", fmt(m.q_mean, 2)], ["q_max", fmt(m.q_max, 2)],
+    ["buffer", m.buffer], ["ε(集末)", fmt(m.epsilon, 3)],
+  ].map(([k, v]) => `<span class="k">${k}</span><span>${v}</span>`).join("");
+}
+function currentOption() {
+  const f = state.frames[state.step];
+  if (f.oi === null) return null;
+  return state.options[f.oi];
+}
+function updatePanels() {
+  const last = state.frames.length - 1;
+  $("st-step").textContent = state.step;
+  $("st-total").textContent = last;
+  $("slider").value = state.step;
+  const f = state.frames[state.step];
+  const dlq = f.dl[0], dlz = f.dl[1];
+  $("st-qy").innerHTML = dlq ? "已送达 ✓" : (f.id[0] ? "已识别" : "未识别");
+  $("st-zj").innerHTML = dlz ? "已送达 ✓" : (f.id[1] ? "已识别" : "未识别");
+  $("st-carry").textContent = f.car ? "携带 " + B.colors.DLABEL[f.car] : "";
+
+  const o = currentOption();
+  if (!o) {
+    $("op-kind").textContent = "出生观察";
+    $("op-detail").textContent = "尚未开始第一个 option";
+    $("op-q").textContent = "";
+  } else {
+    $("op-kind").textContent = B.kindLabel(o.k, o.t);
+    $("op-detail").textContent =
+      `合法候选 ${o.n} 个（探索 ${o.ne}）· τ ${o.tau} 步 · 本 option 奖励 ${o.reward}`;
+    const mode = o.rand ? "ε 随机动作（未过 Q）" : "Q 贪心";
+    const q = o.q ? ` · Q 均值 ${o.q.q_mean.toFixed(2)} / 最大 ${o.q.q_max.toFixed(2)}` : "";
+    $("op-q").textContent = `${mode} · ε ${o.eps}${q} · 累计回报 ${cumReward()}`;
+  }
+
+  // 事件时间线
+  const evs = eventList(state.ep).filter(ev => ev.step <= state.step);
+  const log = $("event-log"); log.innerHTML = "";
+  evs.slice(-10).forEach((ev, i, arr) => {
+    const div = document.createElement("div");
+    div.textContent = `step ${ev.step} · ${B.evLabel(ev)}`;
+    if (i === arr.length - 1) div.className = "hot";
+    log.appendChild(div);
+  });
+  if (!evs.length) log.innerHTML = '<div style="color:#9ca3af">（尚无事件）</div>';
+}
+function cumReward() {
+  let s = 0;
+  state.options.forEach(o => { if (o.i1 !== null && o.i1 < state.step) s += o.reward; });
+  return s.toFixed(0);
+}
+const evCache = new Map();
+function eventList(epIndex) {
+  if (evCache.has(epIndex)) return evCache.get(epIndex);
+  const out = [];
+  state.frames.forEach((f, k) => (f.e || []).forEach(([code, p]) => out.push({ step: k, code, p })));
+  evCache.set(epIndex, out);
+  return out;
+}
+
+/* ---- 播放 ---- */
+let acc = 0, lastT = null;
+function goto(k) {
+  state.step = Math.max(0, Math.min(state.frames.length - 1, k));
+  $("slider").max = state.frames.length - 1;
+  draw(); updatePanels();
+}
+function tick(t) {
+  if (state.playing) {
+    if (lastT !== null) {
+      acc += (t - lastT) / 1000 * state.speed;
+      let adv = Math.floor(acc);
+      if (adv > 0) { acc -= adv; goto(state.step + adv); }
+      const atEnd = state.step >= state.frames.length - 1;
+      if (atEnd && state.autoNext && state.ep < N_EP - 1) {
+        selectEpisode(state.ep + 1, { autoplay: true });
+      } else if (atEnd) {
+        setPlay(false);
+      }
+    }
+    lastT = t;
+  } else lastT = null;
+  requestAnimationFrame(tick);
+}
+function setPlay(on) {
+  state.playing = on; $("btn-play").textContent = on ? "⏸" : "▶";
+  if (on && state.step >= state.frames.length - 1) goto(0);
+}
+
+/* ---- 交互 ---- */
+$("btn-first").onclick = () => { setPlay(false); goto(0); };
+$("btn-last").onclick  = () => { setPlay(false); goto(state.frames.length - 1); };
+$("btn-back").onclick  = () => { setPlay(false); goto(state.step - 10); };
+$("btn-fwd").onclick   = () => { setPlay(false); goto(state.step + 10); };
+$("btn-play").onclick  = () => setPlay(!state.playing);
+$("slider").oninput    = e => { setPlay(false); goto(+e.target.value); };
+$("speed").onchange    = e => { state.speed = +e.target.value; };
+$("gt-toggle").onchange = e => { state.showGT = e.target.checked; draw(); };
+$("auto-next").onchange = e => { state.autoNext = e.target.checked; };
+$("btn-prev").onclick  = () => { setPlay(false); selectEpisode(state.ep - 1); };
+$("btn-next").onclick  = () => { setPlay(false); selectEpisode(state.ep + 1); };
+document.addEventListener("keydown", ev => {
+  if (ev.key === " ") { ev.preventDefault(); setPlay(!state.playing); }
+  if (ev.key === "ArrowRight") { setPlay(false); goto(state.step + 1); }
+  if (ev.key === "ArrowLeft")  { setPlay(false); goto(state.step - 1); }
+});
+function canvasX(canvas, evt) {
+  const rect = canvas.getBoundingClientRect();
+  return (evt.clientX - rect.left) * (canvas.width / rect.width);
+}
+$("curves").onclick = evt => {
+  const x = canvasX($("curves"), evt);
+  const i = Math.round((x - CM.l) / (1040 - CM.l - CM.r) * (N_EP - 1));
+  setPlay(false); selectEpisode(i);
+};
+$("strip").onclick = evt => {
+  const x = canvasX($("strip"), evt);
+  const i = Math.floor(x / 1040 * N_EP);
+  setPlay(false); selectEpisode(i);
+};
+
+/* ---- 系列开关 ---- */
+function renderSeriesBar() {
+  const bar = $("series-bar"); bar.innerHTML = "";
+  SERIES.forEach(s => {
+    const lab = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = enabled[s.key];
+    cb.onchange = () => { enabled[s.key] = cb.checked; drawCurves(); };
+    const sw = document.createElement("i"); sw.style.background = s.color;
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(" "));
+    lab.appendChild(sw); lab.appendChild(document.createTextNode(" " + s.label));
+    bar.appendChild(lab);
+  });
+  const mini = document.createElement("span");
+  mini.innerHTML = '<i style="background:#065f46;display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px"></i>mini-eval 成功率（方块）';
+  bar.appendChild(mini);
+}
+
+/* ---- 启动 ---- */
+(function init() {
+  const meta = IDX.meta || {};
+  const r = meta.recipe || {};
+  const wall = meta.wall_time_sec ? (meta.wall_time_sec / 60).toFixed(1) + " 分钟" : "—";
+  $("head-meta").textContent =
+    `示意 run（stage0 ${r.stage0_options} + stage1 ${r.stage1_options} options）`
+    + ` · ${meta.episodes} episodes / ${meta.options} options · 训练 ${wall}`
+    + ` · learn_every ${r.learn_every} · γ${r.gamma} / lr${r.lr} · 录制于 ${meta.generated}`;
+  const st = meta.stage_starts || {};
+  $("stage-label").textContent =
+    `纵轴各自归一化（成功率/ε 固定 0~1）；阴影 = stage1 起点（episode ${st.stage1 !== undefined ? st.stage1 : "—"}）`
+    + `；阶段分界：stage0 ×${st.stage1 !== undefined ? st.stage1 : "?"} 集 / stage1 ×${N_EP - (st.stage1 || 0)} 集`;
+  renderSeriesBar();
+  drawCurves(); drawStrip();
+  selectEpisode(0);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

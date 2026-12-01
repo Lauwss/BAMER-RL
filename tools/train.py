@@ -129,6 +129,8 @@ def main() -> None:
     ap.add_argument("--resume", default=None, help="checkpoint 路径（恢复训练）")
     ap.add_argument("--eval", default=None, help="checkpoint 路径（只评估不训练）")
     ap.add_argument("--eval-seeds", type=int, default=8, help="评估 seed 数")
+    ap.add_argument("--record-episodes", action="store_true",
+                    help="逐 episode 录制训练轨迹（record/episodes.jsonl，训练过程可视化用）")
     args = ap.parse_args()
 
     if args.eval:
@@ -138,6 +140,8 @@ def main() -> None:
     from algo.trainer import TrainConfig, Trainer
 
     cfg = TrainConfig.from_yaml(args.config)
+    if args.record_episodes:
+        cfg.record_episodes = True
     trainer = Trainer(cfg)
     print(f"[训练开始] arm={cfg.arm} out_dir={cfg.out_dir} seed={cfg.seed} "
           f"device={trainer.agent.device}")

@@ -1,0 +1,46 @@
+# 训练过程可视化示意 run（2026-12-01，用户确认："先短示意 run"）
+# 配方 = standard_v1 转正配方，只缩预算 + 开录制：
+#   stage0_options 15000 → 3000、stage1_options 45000 → 3000（约 60 episodes），
+#   swanlab 关（本地跑不上报）、eval_every_options 2000（曲线打点更密）、
+#   record_episodes: true（逐 episode 逐步轨迹 → record/episodes.jsonl）。
+# 全量重跑只需把两个预算键改回 15000/45000、out_dir 换名。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 2000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+learn_every: 2
+
+# 预算（示意 run）
+stage0_options: 3000
+stage1_options: 3000
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/standard_v1_smoke_record
+checkpoint_every_options: 10000
+record_episodes: true
+smoke: false

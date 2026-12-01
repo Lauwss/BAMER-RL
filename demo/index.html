@@ -17,6 +17,7 @@
   .wrap { max-width: 1060px; margin: 0 auto; }
   header h1 { font-size: 20px; margin: 0 0 4px; }
   header .meta { color: var(--muted); font-size: 12.5px; }
+  header .meta a { color: var(--accent); text-decoration: none; }
   .tabs { display: flex; gap: 8px; margin: 16px 0 12px; }
   .tabs button {
     padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px;
@@ -150,48 +151,30 @@
   </footer>
 </div>
 
+<script src="player.js"></script>
 <script src="demo_data.js"></script>
 <script>
 "use strict";
 const DATA = window.DEMO_DATA;
-const N = 16, CELL = 38, PAD = 12;
-const INK = "#111827", FREE = "#d1d5db", GTW = "#ef4444", VIS = "#dbeafe",
-      PATH = "#93c5fd", TGT = "#2563eb";
-const MCOLOR = { quyuan: "#dc2626", zhaojun: "#7c3aed" };
-const MCHAR  = { quyuan: "屈", zhaojun: "昭" };
-const DCOLOR = { chuguo: "#059669", xihan: "#d97706" };
-const DCHAR  = { chuguo: "楚", xihan: "汉" };
-const DLABEL = { quyuan: "屈原", zhaojun: "昭君", chuguo: "楚国", xihan: "西汉" };
-const HEADINGS = ["N", "E", "S", "W"];
+const B = window.BAMER;
 
 const SUITES = [
   { key: "official", label: "① 固定官方赛图" },
   { key: "random",   label: "② 随机地图 ×10" },
 ];
 
-const state = { suite: "official", ep: 0, step: 0, playing: false, speed: 10, showGT: false };
+const state = { suite: "official", ep: 0, step: 0, playing: false, speed: 10, showGT: false,
+                frames: null, gt: null };
 const $ = id => document.getElementById(id);
 const ctx = $("maze").getContext("2d");
 
 function suite() { return DATA.suites[state.suite]; }
 function ep() { return suite().episodes[state.ep]; }
 
-/* ---- 解码 ---- */
-function decode2(str) {          // 128 hex → 256 格 × 2bit（0 未知 1 空 2 墙），i = y*16+x
-  const out = new Uint8Array(256);
-  for (let i = 0; i < str.length; i++) {
-    const v = parseInt(str[i], 16);
-    out[2 * i] = (v >> 2) & 3; out[2 * i + 1] = v & 3;
-  }
-  return out;
-}
-function decode1(str) {          // 64 hex → 256 格 bit，i = y*16+x
-  const out = new Uint8Array(256);
-  for (let i = 0; i < str.length; i++) {
-    const v = parseInt(str[i], 16);
-    for (let b = 0; b < 4; b++) out[4 * i + b] = (v >> (3 - b)) & 1;
-  }
-  return out;
+function buildNorm() {
+  const e = ep();
+  state.frames = B.normalizeFrames(e.frames, { delta: false });
+  state.gt = B.normalizeGt(e.gt);
 }
 
 /* ---- 事件索引（每局缓存一次）---- */
@@ -205,181 +188,16 @@ function eventList(epObj) {
   evCache.set(epObj, out);
   return out;
 }
-function evLabel(e) {
-  const p = e.p || {};
-  switch (e.code) {
-    case "I": return `识别 ${p.label || DLABEL[p.machine] || p.machine}`;
-    case "P": return `拾取 ${DLABEL[p.machine] || p.machine}`;
-    case "F": return `发现终点 ${DLABEL[p.destination] || p.destination}`;
-    case "A": return `送达 ${DLABEL[p.machine] || p.machine} → ${DLABEL[p.destination] || p.destination}`;
-    case "T": return `任务完成 ✓（${p.steps} 步）`;
-    case "C": return `碰撞（${p.direction || ""}）`;
-    case "O": return `超时截断`;
-    default:  return e.code;
-  }
-}
 
-/* ---- 画布 ---- */
-function cx(x) { return PAD + x * CELL; }
-function cy(y) { return PAD + (N - 1 - y) * CELL; }   // y=0（南）画在底部
-
+/* ---- 绘制（共享模块）---- */
 function draw() {
-  const e = ep(), f = e.frames[state.step], gt = e.gt;
-  const south = decode2(f.w.slice(0, 128)), west = decode2(f.w.slice(128, 256));
-  const visited = decode1(f.v);
-  const gts = gt ? decode1(gt.maze_s) : null, gtw = gt ? decode1(gt.maze_w) : null;
-
-  ctx.clearRect(0, 0, 640, 640);
-
-  // 已探索格
-  ctx.fillStyle = VIS;
-  for (let i = 0; i < 256; i++) if (visited[i]) {
-    const x = i % N, y = (i / N) | 0;
-    ctx.fillRect(cx(x), cy(y), CELL, CELL);
-  }
-
-  // 当前 option 轨迹
-  let j = state.step;
-  while (j > 0 && !ep().frames[j].opt) j--;
-  if (state.step > 0 && ep().frames[j].opt) {
-    ctx.strokeStyle = PATH; ctx.lineWidth = 7; ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.globalAlpha = 0.55; ctx.beginPath();
-    for (let k = j; k <= state.step; k++) {
-      const idx = ep().frames[k].c, px = cx(idx % N) + CELL / 2, py = cy((idx / N) | 0) + CELL / 2;
-      k === j ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-    }
-    ctx.stroke(); ctx.globalAlpha = 1;
-  }
-
-  // 信念墙账本：每格画 南边（屏幕下缘）与 西边（屏幕左缘）；北/东由邻格承担
-  for (const [arr, horiz] of [[south, true], [west, false]]) {
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const v = arr[y * N + x];
-      if (v === 0) continue;
-      ctx.beginPath();
-      if (horiz) { ctx.moveTo(cx(x), cy(y) + CELL); ctx.lineTo(cx(x) + CELL, cy(y) + CELL); }
-      else       { ctx.moveTo(cx(x), cy(y)); ctx.lineTo(cx(x), cy(y) + CELL); }
-      ctx.lineWidth = v === 2 ? 3 : 1;
-      ctx.strokeStyle = v === 2 ? INK : FREE;
-      ctx.stroke();
-    }
-  }
-  // 外框（场景边界恒为墙；strokeRect 左上角 = 顶行 cy(N-1)，此前误用底行 cy(0)
-  // 导致顶边画在倒数第二行边界、其余边出画布被裁——2026-12-01 修复）
-  ctx.strokeStyle = INK; ctx.lineWidth = 3;
-  ctx.strokeRect(cx(0), cy(N - 1), N * CELL, N * CELL);
-
-  // GT 对照：未知真实墙（红虚线）
-  if (state.showGT && gt) {
-    ctx.strokeStyle = GTW; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
-    for (const [arr, horiz] of [[gts, true], [gtw, false]]) {
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        if (!arr[y * N + x]) continue;
-        const belief = horiz ? south[y * N + x] : west[y * N + x];
-        if (belief === 2) continue;                    // 已知墙不重复画
-        ctx.beginPath();
-        if (horiz) { ctx.moveTo(cx(x), cy(y) + CELL); ctx.lineTo(cx(x) + CELL, cy(y) + CELL); }
-        else       { ctx.moveTo(cx(x), cy(y)); ctx.lineTo(cx(x), cy(y) + CELL); }
-        ctx.stroke();
-      }
-    }
-    ctx.setLineDash([]);
-    // GT 布点虚影（未识别时）
-    for (const [name, [x, y]] of Object.entries(gt.machines)) {
-      if ((f.mk || {})[name]) continue;
-      ghostCircle(x, y, MCOLOR[name], MCHAR[name]);
-    }
-    for (const [name, [x, y]] of Object.entries(gt.dests)) {
-      if ((f.dk || {})[name]) continue;
-      ghostRing(x, y, DCOLOR[name], DCHAR[name]);
-    }
-  }
-
-  // 已知终点（环）
-  for (const [name, [x, y]] of Object.entries(f.dk || {})) ring(x, y, DCOLOR[name] || INK, DCHAR[name] || "?");
-  // 已识别机器（圆点，送达后画到终点并打勾）
-  for (const [name, [x, y]] of Object.entries(f.mk || {})) {
-    const mi = name === "quyuan" ? 0 : 1;
-    if (f.dl && f.dl[mi]) {
-      const dname = gt.delivery[name], [dx, dy] = (f.dk || {})[dname] || [x, y];
-      ring(dx, dy, DCOLOR[dname] || INK, DCHAR[dname] || "?");
-      dot(dx, dy, MCOLOR[name], MCHAR[name], true);
-    } else {
-      dot(x, y, MCOLOR[name], MCHAR[name], false);
-    }
-  }
-
-  // 当前 option 目标（蓝虚线圆）
-  if (f.opt) {
-    const [tx, ty] = f.opt.t;
-    ctx.strokeStyle = TGT; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.arc(cx(tx) + CELL / 2, cy(ty) + CELL / 2, CELL * 0.34, 0, 7);
-    ctx.stroke(); ctx.setLineDash([]);
-  }
-
-  // 机器鼠（三角，颜色 = 携带状态）
-  const idx = f.c, mx = cx(idx % N) + CELL / 2, my = cy((idx / N) | 0) + CELL / 2;
-  const color = f.car ? MCOLOR[f.car] : INK;
-  const deg = { N: 0, E: 90, S: 180, W: 270 }[HEADINGS[f.h]];
-  ctx.save(); ctx.translate(mx, my); ctx.rotate(deg * Math.PI / 180);
-  ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(10, 10); ctx.lineTo(-10, 10); ctx.closePath();
-  ctx.fillStyle = color; ctx.fill();
-  ctx.lineWidth = 1.5; ctx.strokeStyle = "#fff"; ctx.stroke();
-  ctx.restore();
-}
-
-function dot(x, y, color, ch, delivered) {
-  const px = cx(x) + CELL / 2, py = cy(y) + CELL / 2;
-  ctx.globalAlpha = delivered ? 0.5 : 1;
-  ctx.beginPath(); ctx.arc(px, py, 12, 0, 7);
-  ctx.fillStyle = color; ctx.fill();
-  ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(ch, px, py + 0.5);
-  if (delivered) { ctx.fillStyle = "#059669"; ctx.font = "bold 13px sans-serif"; ctx.fillText("✓", px + 13, py - 9); }
-  ctx.globalAlpha = 1;
-}
-function ring(x, y, color, ch) {
-  const px = cx(x) + CELL / 2, py = cy(y) + CELL / 2;
-  ctx.beginPath(); ctx.arc(px, py, 15, 0, 7);
-  ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = color; ctx.font = "bold 11px sans-serif";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(ch, px, py + 0.5);
-}
-function ghostCircle(x, y, color, ch) {
-  const px = cx(x) + CELL / 2, py = cy(y) + CELL / 2;
-  ctx.save(); ctx.globalAlpha = 0.45;
-  ctx.beginPath(); ctx.arc(px, py, 12, 0, 7);
-  ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = color; ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(ch, px, py + 0.5);
-  ctx.restore();
-}
-function ghostRing(x, y, color, ch) {
-  const px = cx(x) + CELL / 2, py = cy(y) + CELL / 2;
-  ctx.save(); ctx.globalAlpha = 0.45;
-  ctx.beginPath(); ctx.arc(px, py, 14, 0, 7);
-  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = color; ctx.font = "10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(ch, px, py + 0.5);
-  ctx.restore();
+  B.drawMaze(ctx, { frames: state.frames, gt: state.gt }, state.step, { showGT: state.showGT });
 }
 
 /* ---- 面板 ---- */
-function kindLabel(k, t) {
-  if (k === "E") return `探索 → (${t[0]}, ${t[1]})`;
-  if (k && k[0] === "P") return `拾取 ${DLABEL[k.slice(2)] || k.slice(2)}`;
-  if (k === "D") return "派送（前往映射终点）";
-  return k;
-}
-
 function updatePanels() {
-  const e = ep(), f = e.frames[state.step], m = e.metrics;
-  const last = e.frames.length - 1;
+  const e = ep(), f = state.frames[state.step], m = e.metrics;
+  const last = state.frames.length - 1;
   $("st-step").textContent = state.step;
   $("st-total").textContent = last;
   $("slider").value = state.step;
@@ -394,11 +212,11 @@ function updatePanels() {
   const dlq = (f.dl || [0, 0])[0], dlz = (f.dl || [0, 0])[1];
   $("st-qy").innerHTML = dlq ? "已送达 ✓" : (idq ? "已识别（未送达）" : "未识别");
   $("st-zj").innerHTML = dlz ? "已送达 ✓" : (idz ? "已识别（未送达）" : "未识别");
-  $("st-carry").textContent = f.car ? DLABEL[f.car] : "无";
+  $("st-carry").textContent = f.car ? B.colors.DLABEL[f.car] : "无";
   $("st-dl").textContent = `${dlq + dlz} / 2`;
 
   if (f.opt) {
-    $("op-kind").textContent = kindLabel(f.opt.k, f.opt.t);
+    $("op-kind").textContent = B.kindLabel(f.opt.k, f.opt.t);
     $("op-detail").textContent =
       `合法候选 ${f.opt.n} 个（其中探索 ${f.opt.ne}）· 选项号 ${f.opt.o}`;
     $("op-q").textContent = f.opt.q
@@ -414,7 +232,7 @@ function updatePanels() {
   const log = $("event-log"); log.innerHTML = "";
   evs.slice(-10).forEach((ev, i, arr) => {
     const div = document.createElement("div");
-    div.textContent = `step ${ev.step} · ${evLabel(ev)}`;
+    div.textContent = `step ${ev.step} · ${B.evLabel(ev)}`;
     if (i === arr.length - 1) div.className = "hot";
     log.appendChild(div);
   });
@@ -451,7 +269,7 @@ function renderTabs() {
     const b = document.createElement("button");
     b.textContent = s.label;
     if (state.suite === s.key) b.className = "active";
-    b.onclick = () => { state.suite = s.key; state.ep = 0; renderTabs(); renderEps(); goto(0); renderSummary(); };
+    b.onclick = () => { state.suite = s.key; state.ep = 0; renderTabs(); renderEps(); buildNorm(); goto(0); renderSummary(); };
     el.appendChild(b);
   });
 }
@@ -463,7 +281,7 @@ function renderEps() {
     b.textContent = (suite().episodes.length > 1 ? `#${i + 1} ` : "") + (m.success ? `${m.steps} 步 ✓` : "失败");
     b.title = `seed ${e.seed} · ${m.steps} 步（搜寻 ${m.search !== null ? m.search : "—"} / 派送 ${m.delivery !== null ? m.delivery : "—"}）`;
     if (state.ep === i) b.className = "active";
-    b.onclick = () => { state.ep = i; renderEps(); goto(0); };
+    b.onclick = () => { state.ep = i; renderEps(); buildNorm(); goto(0); };
     el.appendChild(b);
   });
 }
@@ -471,8 +289,8 @@ function renderEps() {
 /* ---- 播放 ---- */
 let acc = 0, lastT = null;
 function goto(k) {
-  state.step = Math.max(0, Math.min(ep().frames.length - 1, k));
-  $("slider").max = ep().frames.length - 1;
+  state.step = Math.max(0, Math.min(state.frames.length - 1, k));
+  $("slider").max = state.frames.length - 1;
   draw(); updatePanels();
 }
 function tick(t) {
@@ -480,8 +298,8 @@ function tick(t) {
     if (lastT !== null) {
       acc += (t - lastT) / 1000 * state.speed;
       let adv = Math.floor(acc);
-      if (adv > 0) { acc -= adv; const nx = state.step + adv; goto(nx); }
-      if (state.step >= ep().frames.length - 1) setPlay(false);
+      if (adv > 0) { acc -= adv; goto(state.step + adv); }
+      if (state.step >= state.frames.length - 1) setPlay(false);
     }
     lastT = t;
   } else lastT = null;
@@ -489,12 +307,12 @@ function tick(t) {
 }
 function setPlay(on) {
   state.playing = on; $("btn-play").textContent = on ? "⏸" : "▶";
-  if (on && state.step >= ep().frames.length - 1) goto(0);
+  if (on && state.step >= state.frames.length - 1) goto(0);
 }
 
 /* ---- 事件绑定 ---- */
 $("btn-first").onclick = () => { setPlay(false); goto(0); };
-$("btn-last").onclick  = () => { setPlay(false); goto(ep().frames.length - 1); };
+$("btn-last").onclick  = () => { setPlay(false); goto(state.frames.length - 1); };
 $("btn-back").onclick  = () => { setPlay(false); goto(state.step - 10); };
 $("btn-fwd").onclick   = () => { setPlay(false); goto(state.step + 10); };
 $("btn-play").onclick  = () => setPlay(!state.playing);
@@ -508,10 +326,11 @@ document.addEventListener("keydown", ev => {
 });
 
 /* ---- 启动 ---- */
-$("head-meta").textContent =
+$("head-meta").innerHTML =
   `standard_v1 转正配方 · 3 通道 + trunk 16（14,501 参数）· 60k options 两阶段课程`
-  + ` · checkpoint: ${DATA.checkpoint.split("/").pop()} · 录制于 ${DATA.generated}`;
-renderTabs(); renderEps(); renderSummary(); goto(0);
+  + ` · checkpoint: ${DATA.checkpoint.split("/").pop()} · 录制于 ${DATA.generated}`
+  + ` · <a href="train.html">→ 训练过程回放（每个 episode）</a>`;
+renderTabs(); renderEps(); buildNorm(); renderSummary(); goto(0);
 requestAnimationFrame(tick);
 </script>
 </body>

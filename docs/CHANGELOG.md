@@ -2,6 +2,34 @@
 
 > 契约（M2.6）冻结后的任何语义变更须先经用户确认，再记入本文件并同步单测。
 
+## 2026-12-01 — 训练过程可视化：逐 episode 逐步录制 + 训练浏览页（用户确认：先示意 run / 训练后浏览）
+
+**录制**（`algo/recorder.py` 新增 + `algo/trainer.py` 集成）：`TrainingRecorder`
+是 `BamerEnv` 的只读代理，逐 episode 记录全部低层步（位姿/携带/识别/送达/
+事件/option 标注含 ε、是否 ε 随机、Q 统计、τ、奖励；墙账本首帧基底 + 后续
+增量 `dW`；visited 由 c 序列推导）+ 每集 GT（仅渲染对照）。`TrainConfig` 新增
+`record_episodes`（默认 False）/`record_dir`（默认 `<out_dir>/record`），CLI
+`--record-episodes`；mini-eval 结果同时落盘 `record/mini_eval.csv`。铁律验证：
+`tests/test_recorder.py` 断言**开/关录制两路 episodes.csv + options.csv 逐字节
+一致**（零 RNG 消耗、语义不变）+ 每集帧数=steps+1、option 帧区间/τ 自洽、
+增量重建墙账本与 GT 物理一致（墙位必然真墙、空位必然无墙）；全量单测 22/22。
+
+**示意 run**（`algo/configs/standard_v1_smoke_record.yaml`：standard_v1 配方缩
+预算 stage0 3000 + stage1 3000 options、swanlab 关、eval_every 2000、开录制）：
+**61 episodes / 6,127 options / 79.7s**（stage0 31 集 163–882 步 / stage1 30 集
+110–770 步，全 terminated；mini-eval @2051、@4172 均 100%，429.7 步）。
+
+**导出 + 前端**：`tools/export_train_demo.py`（spool → `demo/train_data/index.js`
++ 分块 chunk；导出时逐集结构/物理校验）→ `demo/train.html`：训练总览曲线
+（步数/奖励/滚动成功率 20 窗/ε/td_loss，阶段阴影，mini-eval 方点，点击跳转）+
+全 episode 条带（阶段成功/超时着色，高度∝步数）+ 逐 episode 逐步回放（复用
+`demo/player.js`：从 index.html 抽出的共享解码/渲染模块，index.html 行为回归
+通过）+ 连续播放（自动下一集）+ GT 对照 + 逐决策面板（ε/随机动作/Q/奖励/累计
+回报）。示意数据 61 集 31,153 步 = 5.17MB chunk（增量编码；全量 standard_v1
+约 30–40MB，一条配置改预算即可重录）。验证：数据完整性断言全过；train.html
+Node DOM 桩测试（61 集加载/切换/曲线与条带点击/播放/连续播放/系列开关）全过；
+matplotlib 离屏复核增量解码与几何映射（ep#46 中段帧，自由/墙冲突=0）。
+
 ## 2026-11-24 — 演示件：standard_v1 转正 checkpoint 前端回放（固定官方图 + 随机图 ×10）
 
 `demo/index.html`（自包含，双击即开）+ `demo/demo_data.js`（录制数据）+

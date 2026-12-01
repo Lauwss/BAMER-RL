@@ -14,3 +14,6 @@ output/
 
 # 演示回放数据（生成产物，tools/record_demo.py 可重录）
 demo/demo_data.js
+
+# 训练过程可视化数据（生成产物，tools/export_train_demo.py 可重导）
+demo/train_data/
