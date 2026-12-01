@@ -2,6 +2,17 @@
 
 > 契约（M2.6）冻结后的任何语义变更须先经用户确认，再记入本文件并同步单测。
 
+## 2026-12-01 — 训练浏览页"整段定速"：全部 episode 按目标总时长播放（30s / 1min / 2min）
+
+`demo/train.html` 新增整段定速模式（"整段 N 秒 + ▶▶ 看整段训练"）：每 option
+时长 = 目标总时长 ÷（总 options 数 + 集数）——示意 run（61 集 / 6,127 options）
+在 1 分钟档每 option ≈ 9.7ms、整段恰好 ≈60 秒（30 秒档 ≈4.8ms）；换算与 episode
+数/步数无关，全量 standard_v1（592 集 / 6 万 options）选 1 分钟档同样成立
+（每 option ≈1ms，显示端每帧跳过多 option，作时间轴总览用）。"加速 · Nms/option"
+补 10ms 档；初始帧短停从 100ms 收敛为 min(optionMs, 30)，targetS 缺省兜底 60 秒。
+Node DOM 桩测试：模拟 65 秒时钟断言整段播完自动停在最后一集（#60）、播放器自动
+暂停，全过。
+
 ## 2026-12-01 — 训练浏览页加速播放：episode 当时间轴，每个 option 压成固定时长
 
 `demo/train.html` 新增"加速 · Nms/option"模式（40/80/150ms 三档）：每帧停留
