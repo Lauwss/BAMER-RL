@@ -1,0 +1,43 @@
+# 方案 A1（2026-11-24，用户指令"试一下这两个方案"）：Q 承重区预算检验。
+# Q 自由排序 60k 只有 52-76%（w32/w16 各 2 seed）vs 规则 100%——检验
+# "60k 不够"：预算回到 40k+120k=160k，其余 = standard_v1（3ch/w16/noshape/
+# learn_every 2）。对照 = qctrl_free_w16/w32（60k）与规则 baseline（100%/461.7）。
+arm: A
+stage0_options: 40000
+stage1_options: 120000
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 20000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+explore_rule: null          # ← Q 承重：自由排序全部前沿候选
+learn_every: 2
+trunk_width: 16
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/a1_free_160k
+checkpoint_every_options: 20000
+smoke: false

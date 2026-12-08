@@ -1,0 +1,44 @@
+# 搜索效率实验（2026-12-03，用户指令"自行探索更好的搜索效率"）：
+# explore_rule "nearest" → "unvisited"（目标池 = 可达未访格，池内最近）。
+# POI 识别按踩格触发（机器/终点均如此）；已观测未踩格也进入候选 → 先扫近处。
+# 离线规则评估（tools/eval_rule_baseline.py，held-out 100 seeds，cap1500）：
+#   总步数 461.7→431.2、搜寻 432.2→408.8、派送 29.5→22.4、100% 成功；
+#   repeat ratio 0.315→0.271。cap600 成功率 80%→93%（同 100 seeds）。
+# 其余 = standard_v1（3ch/w16/noshape/60k）。本卡 cap600（与 cap600 基线同口径）；
+# cap600 训练卡见 standard_v1_unvisited_cap600_s{0,1}.yaml。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 600
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+explore_rule: unvisited     # ← 实验主变量
+learn_every: 2
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 1
+out_dir: algo/runs/standard_v1_unvisited_cap600_s1
+checkpoint_every_options: 10000
+smoke: false

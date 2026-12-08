@@ -243,6 +243,13 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
     未到访集为空（全覆盖）时回退全可达集，保证合法集非空。
     explore_rule（2026-11-23 降 repeat/步数，oracle 实证）：在上述池内再做规则
     收窄——"nearest" 单点 / "nearest_band" 1.5× 带宽。规则集空 = 不限制保底。
+    "unvisited"（2026-12-03 搜索效率实验，默认关）：目标池整体切换为"可达未访
+    格"（不再只在前沿内选），池内仍取最近单点；未访集为空时回落上述
+    frontier/fallback 语义。与 frontier_only 的差异 = 已观测但未踩的格也进入
+    候选：POI 识别按"踩格"触发（机器/终点均如此），故先踩近处的已观测格
+    可更早完成识别。实验证据见 docs/CHANGELOG 2026-12-03：held-out 100
+    seeds cap1500 总步数 461.7→431.2、搜寻 432.2→408.8（100% 成功）；
+    cap600 成功率 80%→93%。
     explore_granularity（D6.0，2026-11-23 探索对象点→簇，默认 point 逐位不变）：
     "cluster" = 前沿池收窄为每 8-连通簇一个锚点（Q 在簇粒度排序/规则选最近簇）；
     仅作用于前沿池——fallback 踩格保持点级（踩格识别的语义就是进格，非扫簇）；
@@ -256,7 +263,17 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
     mask = np.zeros(N_OPTIONS, dtype=bool)
     reach = reachable_cells(belief, belief.cell)
     reach.discard(belief.cell)                      # 排除 τ=0 空转目标
-    if frontier_only:
+    # "unvisited" 规则 = 目标池切换到未访可达格（见 docstring）；未访集为空时
+    # 不覆盖，继续走原 frontier/fallback 逻辑。池内选择复用 nearest。
+    rule_mode = explore_rule
+    unvisited_override = False
+    if explore_rule == "unvisited":
+        rule_mode = "nearest"
+        unvisited = {c for c in reach if c not in belief.visited}
+        if unvisited:
+            reach = unvisited
+            unvisited_override = True
+    if frontier_only and not unvisited_override:
         fron = frontier_cells(belief)
         fron.discard(belief.cell)
         if fron:                                    # 空 = 可达区域完全观测 → 回退
@@ -269,8 +286,8 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
             unvisited = {c for c in reach if c not in belief.visited}
             if unvisited:                           # 仍有未踩格 → 踩格回退
                 reach = unvisited
-    if explore_rule is not None:
-        rule_set = _rule_cells(belief, reach, explore_rule)
+    if rule_mode is not None:
+        rule_set = _rule_cells(belief, reach, rule_mode)
         if rule_set:
             reach = rule_set
     for cell in reach:

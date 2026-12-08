@@ -1,3 +1,6 @@
+# ZCode 本地会话计划（工具缓存，不入库）
+.zcode/
+
 # Python 运行产物
 __pycache__/
 *.pyc

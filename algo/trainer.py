@@ -104,6 +104,10 @@ class TrainConfig:
     # ——空间排序确定性归规则。掩码级门控，256 Explore 语义不变（frontier_mask
     # 同款模式）。**复现转正前旧行为（自由排序）须显式 `explore_rule: null`**；
     # 不含该键的历史配置重跑走新默认（fallback_unvisited 转正同模式）。
+    # "unvisited"（2026-12-03 搜索效率实验，默认关）：目标池 = 可达未访格（含
+    # 已观测未踩格），池内取最近；未访集空时回落 frontier/fallback。POI 识别按
+    # 踩格触发 → 先踩近处已观测格可更早识别；held-out 100 seeds 实测 cap1500
+    # 总步数 461.7→431.2 / 搜寻 432.2→408.8（100%），cap600 成功率 80%→93%。
     # stage0_rule/stage1_rule（Hybrid 门控）None 时回落本默认。
     explore_rule: Optional[str] = "nearest"
     # explore_granularity（D6.0，2026-11-23 探索对象点→簇，用户确认立项）：
@@ -252,8 +256,8 @@ class TrainConfig:
             raise ValueError(f"learn_every 须 >=1，得到 {self.learn_every!r}")
         if self.repeat_penalty < 0:
             raise ValueError(f"repeat_penalty 须 >=0，得到 {self.repeat_penalty!r}")
-        if self.explore_rule not in (None, "nearest", "nearest_band"):
-            raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'，得到 {self.explore_rule!r}")
+        if self.explore_rule not in (None, "nearest", "nearest_band", "unvisited"):
+            raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'/'unvisited'，得到 {self.explore_rule!r}")
         if not isinstance(self.trunk_width, int) or self.trunk_width < 4:
             raise ValueError(f"trunk_width 须为 >=4 的整数，得到 {self.trunk_width!r}")
         if self.explore_granularity not in ("point", "cluster"):
@@ -273,8 +277,8 @@ class TrainConfig:
                     "[0,1,2,3]（补墙任务的 unknown 掩码从输入前 4 通道推导，"
                     "agent._learn_body）；否则显式 aux_head: false + lambda_aux: 0")
         for fld in (self.stage0_rule, self.stage1_rule):
-            if fld not in (None, "nearest", "nearest_band"):
-                raise ValueError(f"stage0_rule/stage1_rule 仅支持 None/'nearest'/'nearest_band'，得到 {fld!r}")
+            if fld not in (None, "nearest", "nearest_band", "unvisited"):
+                raise ValueError(f"stage0_rule/stage1_rule 仅支持 None/'nearest'/'nearest_band'/'unvisited'，得到 {fld!r}")
         if self.maze_fixed not in (None, "official", "generated"):
             raise ValueError(f"maze_fixed 仅支持 None/'official'/'generated'，得到 {self.maze_fixed!r}")
 

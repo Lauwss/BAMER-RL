@@ -126,10 +126,38 @@ def test_single_bfs_equals_per_target_bfs():
     print(f"[单源 BFS 等价] OK（{checked} 组）")
 
 
+def test_unvisited_pool():
+    """unvisited 规则（2026-12-03）：池 = 可达未访格，池内最近单点；全访回落前沿。"""
+    env, belief = scanned_env_belief(seed=7)
+    reach = reachable_cells(belief, belief.cell) - {belief.cell}
+    unv = {c for c in reach if c not in belief.visited}
+    assert unv, "起点扫描后应存在未访可达格"
+    mask = legal_mask(belief, frontier_only=True, fallback_unvisited=True,
+                      explore_rule="unvisited")
+    cells = explore_cells_of(mask, belief.n)
+    expected = _rule_cells(belief, unv, "nearest")
+    assert cells == expected, f"unvisited 选点 {cells} != 最近未访 {expected}"
+    c = next(iter(cells))
+    assert c in reach and c not in belief.visited
+
+    # 全部可达格已访 → 回落原 frontier/fallback（此处 frontier 非空则选最近前沿）
+    belief.visited |= reachable_cells(belief, belief.cell)
+    mask2 = legal_mask(belief, frontier_only=True, fallback_unvisited=True,
+                       explore_rule="unvisited")
+    cells2 = explore_cells_of(mask2, belief.n)
+    assert len(cells2) == 1
+    fron = frontier_cells(belief) - {belief.cell}
+    if fron:
+        assert cells2 == _rule_cells(belief, fron, "nearest")
+    env.close()
+    print("[unvisited 池/回落] OK")
+
+
 if __name__ == "__main__":
     test_nearest_single_point()
     test_band_superset()
     test_mask_never_empty_with_rule()
     test_empty_pool_no_restrict()
     test_single_bfs_equals_per_target_bfs()
+    test_unvisited_pool()
     print("\nexplore_rule 单测全部通过 [PASS]")

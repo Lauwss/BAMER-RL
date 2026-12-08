@@ -77,9 +77,9 @@ def main() -> None:
     if args.official:
         cfg.maze_fixed = "official"
         cfg.env_randomize = False
-    if cfg.explore_rule != "nearest":
-        print(f"[警告] config 的 explore_rule={cfg.explore_rule!r} 非 'nearest'，"
-              f"合法 Explore 非单点，baseline 口径不成立（结果仅作诊断）")
+    if cfg.explore_rule not in ("nearest", "unvisited"):
+        print(f"[警告] config 的 explore_rule={cfg.explore_rule!r} 非 'nearest'/"
+              f"'unvisited'，合法 Explore 非单点，baseline 口径不成立（结果仅作诊断）")
 
     def factory():
         return BamerEnv(randomize=cfg.env_randomize, max_steps=cfg.env_max_steps,
