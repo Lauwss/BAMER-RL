@@ -1,0 +1,45 @@
+# 超参调优批次 1（2026-11-24，转正默认架构：3 通道 + 无辅助头 + 无膨胀）：
+# 单变量：lr 1e-4 → 3e-4
+# 对照 = hp_base（本批基线臂）；目标 = 100% 成功率约束下最小化总步数（held-out 100）。
+arm: A
+stage0_options: 40000
+stage1_options: 120000
+stage1_eps_restart: 0.05
+stage1_lr: null
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: true
+swanlab_project: BAMER-RL
+swanlab_mode: cloud
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+learn_every: 2
+
+gamma: 0.999
+lr: 3.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+shape_potential: true
+shape_scale: 2000.0
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/hp_lr3e4
+checkpoint_every_options: 10000
+smoke: false

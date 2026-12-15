@@ -222,6 +222,29 @@ def test_dir_channel_forward_and_scale():
     print("[对齐通道前向] OK：17/18ch 形状 / chan_scale 尾部定位 / 默认逐位不变 / state_dict 兼容")
 
 
+def test_trunk_width():
+    """trunk_width 剪枝（2026-11-24）：w=16 → 通道 16/32/32、参数 ~14.5k、前向形状不变。
+
+    2026-11-24 转正：trunk_width 默认 16（用户确认）——无键配置走 14.5k 参数栈，
+    复现原架构 32/64/64 须显式 trunk_width: 32。
+    """
+    import torch
+    from algo.network import FCQNet
+    net32 = FCQNet(in_channels=3, aux_head=False, dist_channel=True, dilated=False, trunk_width=32)
+    net16 = FCQNet(in_channels=3, aux_head=False, dist_channel=True, dilated=False, trunk_width=16)
+    net_default = FCQNet(in_channels=3, aux_head=False, dist_channel=True, dilated=False)
+    p32 = sum(p.numel() for p in net32.parameters())
+    p16 = sum(p.numel() for p in net16.parameters())
+    p_default = sum(p.numel() for p in net_default.parameters())
+    assert p16 < p32 * 0.4, f"w16 参数应显著更少: {p16} vs {p32}"
+    assert p_default == p16 == 14501, f"默认宽度应已转正 w16: {p_default} vs {p16}"
+    x = torch.zeros(2, 3, 16, 16, dtype=torch.uint8)
+    out = net16(x)
+    assert tuple(out["advantage"].shape) == (2, 259)
+    assert net16.backbone[0].out_channels == 16 and net16.backbone[2].out_channels == 32
+    print(f"[trunk_width] OK（默认=w16 {p16:,} 参数；显式 w32={p32:,}）")
+
+
 if __name__ == "__main__":
     test_forward_shapes()
     test_dueling_mask_semantics()
@@ -231,4 +254,5 @@ if __name__ == "__main__":
     test_receptive_field_dilated()
     test_dist_channel_forward_and_scale()
     test_dir_channel_forward_and_scale()
+    test_trunk_width()
     print("\n网络单测全部通过 [PASS]")

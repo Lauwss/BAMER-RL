@@ -1,0 +1,43 @@
+# 方案 B1（2026-11-24，用户指令"试一下这两个方案"）：规则承重 + Q 补位。
+# nearest_band：规则收窄到"最近前沿 1.5× 带宽"内，Q 在带内有真实排序权
+# （规则定距离基准，Q 排序带内候选）。历史锚点：160k/17ch 下 nearest_band
+# 与 nearest 打平（473 vs 465 步）——本臂验证最简栈（60k/3ch/w16）下
+# "有界的 Q 参与"能否保住 100%。对照 = standard_v1（nearest，Q 仅任务时机）
+# 与 qctrl_free_*（无规则，52-76%）。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+explore_rule: nearest_band  # ← 规则收窄到 1.5× 带宽，Q 在带内排序
+learn_every: 2
+trunk_width: 16
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/b1_band_60k
+checkpoint_every_options: 10000
+smoke: false

@@ -67,20 +67,27 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
 
     cfg = TrainConfig.from_yaml(config_path)
     ckpt = torch.load(checkpoint, weights_only=False, map_location="cpu")
-    agent = SMDPDQNAgent(in_channels=14 + 2 * int(cfg.use_traj) + int(cfg.dist_channel)
-                         + int(cfg.dir_channel),
+    from algo.trainer import input_channels
+    agent = SMDPDQNAgent(in_channels=input_channels(cfg),
                          n=cfg.maze_n, aux_head=cfg.aux_head,
                          dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
                          dir_channel=cfg.dir_channel,
-                         device="cpu", seed=cfg.seed)
+                         device="cpu", seed=cfg.seed, compact=cfg.compact_actions,
+                         trunk_width=cfg.trunk_width)
     agent.load_state_dict(ckpt["agent"])
 
     seeds = [int(s) for s in np.random.default_rng(cfg.seed + 777).integers(0, 2**31 - 1, n_seeds)]
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range, scan_memo=cfg.scan_memo,
                          use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
-    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan, redecide=cfg.d6_redecide)
+    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan,
+                        redecide=cfg.d6_redecide, cluster_sweep=cfg.cluster_sweep)
     summary = evaluate(agent, build_env_factory(cfg), seeds, belief, executor, suite="held-out",
-                       frontier_only=cfg.frontier_mask)
+                       frontier_only=cfg.frontier_mask,
+                       fallback_unvisited=cfg.fallback_unvisited,
+                       explore_rule=cfg.explore_rule,
+                       explore_granularity=cfg.explore_granularity,
+                       channel_keep=cfg.channel_keep,
+                       use_traj=cfg.use_traj)
 
     # 逐 seed 场景复现（参照计算需要布点 GT：评估侧特权）
     from bamer_env.env import BamerEnv
@@ -122,6 +129,8 @@ def main() -> None:
     ap.add_argument("--resume", default=None, help="checkpoint 路径（恢复训练）")
     ap.add_argument("--eval", default=None, help="checkpoint 路径（只评估不训练）")
     ap.add_argument("--eval-seeds", type=int, default=8, help="评估 seed 数")
+    ap.add_argument("--record-episodes", action="store_true",
+                    help="逐 episode 录制训练轨迹（record/episodes.jsonl，训练过程可视化用）")
     args = ap.parse_args()
 
     if args.eval:
@@ -131,6 +140,8 @@ def main() -> None:
     from algo.trainer import TrainConfig, Trainer
 
     cfg = TrainConfig.from_yaml(args.config)
+    if args.record_episodes:
+        cfg.record_episodes = True
     trainer = Trainer(cfg)
     print(f"[训练开始] arm={cfg.arm} out_dir={cfg.out_dir} seed={cfg.seed} "
           f"device={trainer.agent.device}")

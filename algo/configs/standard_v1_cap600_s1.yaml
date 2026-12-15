@@ -1,0 +1,38 @@
+# 步数上限 600 实验 seed 1（2026-12-03，用户指令："跑两个种子"）。
+# 与 standard_v1_cap600_s0.yaml 唯一差异 seed: 0 → 1（及 out_dir）。
+# 配方 = standard_v1，env_max_steps: 1500 → 600。swanlab 关（本地实验）。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 600
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+learn_every: 2
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 1
+out_dir: algo/runs/standard_v1_cap600_s1
+checkpoint_every_options: 10000
+smoke: false

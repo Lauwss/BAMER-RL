@@ -110,11 +110,14 @@ def test_eval_suite_and_reference(tmp_root="algo/runs/_test_eval"):
 
     ckpt = torch.load(os.path.join(tmp_root, "checkpoint_full_final.pt"),
                       weights_only=False, map_location="cpu")
-    agent = SMDPDQNAgent(in_channels=16, n=cfg.maze_n, device="cpu", seed=cfg.seed)
+    from algo.trainer import input_channels
+    agent = SMDPDQNAgent(in_channels=input_channels(cfg), n=cfg.maze_n,
+                         device="cpu", seed=cfg.seed)
     agent.load_state_dict(ckpt["agent"])
 
     seeds = [11, 22, 33]
-    belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range)
+    belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range,
+                         use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
     executor = Executor(belief, max_option_steps=cfg.env_max_steps)
     summary = evaluate(agent, build_env_factory(cfg), seeds, belief, executor)
     assert summary.n_episodes == len(seeds)
@@ -301,6 +304,7 @@ def test_dir_channel_smoke(tmp_root="algo/runs/_test_dir_fix"):
     shutil.rmtree(tmp_root, ignore_errors=True)
     cfg = tiny_cfg(tmp_root)
     cfg.dir_channel = True
+    cfg.dist_channel = False   # 归因臂语义：dir 单开、无 dist（dist 已转正默认 True）
     trainer = Trainer(cfg)
     summary = trainer.run()
     assert summary["options"] >= cfg.stage1_options and summary["learn_steps"] > 0

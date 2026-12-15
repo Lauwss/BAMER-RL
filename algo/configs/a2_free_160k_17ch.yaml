@@ -1,0 +1,45 @@
+# 方案 A2（2026-11-24，用户指令"试一下这两个方案"）：Q 承重区输入信息检验。
+# Q 排序前沿需要看见地图，3ch（携带2+距离场）可能信息不足——本臂恢复
+# 17 通道全感知（channel_keep: null），预算 160k（与 A1 同），其余 = standard_v1。
+# 历史锚点：17ch 自由栈 160k（funv/combo 系列）60% @旧超参；本臂 = 现代超参
+# （noshape/γ0.999/lr1e-4/w16）重跑。对照 = a1_free_160k（3ch）。
+arm: A
+stage0_options: 40000
+stage1_options: 120000
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 20000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+explore_rule: null          # ← Q 承重：自由排序全部前沿候选
+channel_keep: null          # ← 17 通道全感知（距离场在 16 号，含墙/位姿/机器/终点/轨迹）
+learn_every: 2
+trunk_width: 16
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/a2_free_160k_17ch
+checkpoint_every_options: 20000
+smoke: false

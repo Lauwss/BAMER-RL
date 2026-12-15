@@ -1,0 +1,60 @@
+# D6.1（2026-11-23，扫簇执行语义）：funv 栈 × cluster 锚点 × nearest 簇规则 × cluster_sweep
+# 用户确认立项。语义：Explore 选项到达锚点后不交还控制权，压向本簇快照中仍在前沿的
+# 最近成员，直至簇耗尽/剩余成员全不可达/τ 上限/环境终止（executor 层，确定性 BFS，
+# Q 不进执行器——排序 RL 三连负 ruleB 平/qrank 负/hybrid 负）。
+# 预算与调度保持 option 计数不变（160k），τ 预期放大 ~3×（冒烟实测 27 vs 82 opts/s），
+# 墙钟 ~2h。判决指标（预登记）：搜寻 433→<350、成功集 repeat 0.372→<0.2、成功率守 100%。
+# 配对对照 = armA_frontier_ruleA（点语义，100%/465 步，边界决策与本臂逐位同构——
+# 唯一变量 = 执行器扫簇）。
+arm: A
+stage0_options: 40000
+stage1_options: 120000
+stage1_eps_restart: 0.05
+stage1_lr: null
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: true
+swanlab_project: BAMER-RL
+swanlab_mode: cloud
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true            # 同栈：frontier 引导
+explore_granularity: cluster   # 同栈：簇锚点掩码（D6.0）
+explore_rule: nearest          # 同栈：最近簇（已证明 ≡ nearest 点）
+cluster_sweep: true            # 本次唯一变量：执行器扫簇终止语义（D6.1）
+fallback_unvisited: true       # 同栈：前沿空回退未到访可达格
+dist_channel: true             # 同栈：感受野修复①
+dilated_backbone: true         # 同栈：感受野修复②
+learn_every: 2                 # 同栈超参
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+lambda_aux: 0.5
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+aux_head: true
+use_traj: true
+use_gru: false
+
+shape_potential: true
+shape_scale: 2000.0
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/armA_sweep
+checkpoint_every_options: 10000
+smoke: false

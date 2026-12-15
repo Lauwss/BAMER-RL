@@ -1,0 +1,43 @@
+# 步数上限 600 实验（2026-12-03，用户指令："再跑一版，把步数上限设置成
+# 600，看看模型训练的怎么样，跑两个种子"）。
+# 基线 = standard_v1 配方（3ch/w16/noshape/nearest/60k option 预算），唯一
+# 变更 env_max_steps: 1500 → 600（训练截断 + executor 单 option 上限 + 训练
+# 中 mini-eval 同口径）。训练期 episode 超过 600 步即 truncated——观察紧步数
+# 上限下模型是否仍学会（参考：standard_v1 最终 held-out@1500 = 100%/463.6 步，
+# 若同策略在 600 截断，理论余量约 136 步）。
+# 本文件 = seed 0；seed 1 见 standard_v1_cap600_s1.yaml。swanlab 关（本地实验）。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 600
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+learn_every: 2
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/standard_v1_cap600_s0
+checkpoint_every_options: 10000
+smoke: false

@@ -1,0 +1,57 @@
+# rp05（2026-11-22，L1 降步数）：funv 栈 × repeat_penalty 0.5，seed 0
+# 问题：91% 成功率下总步数 848（搜寻段占 96.7%，全知参照仅 ~96，差距 8.9×）。
+# repeat/move 0.619（frontier 期占移动 82%）是步数大头；奖励层对落入已到访格
+# 的位移步加 −0.5/步塑形（episode 内路径依赖，非势函数——有意改变同目标多路径
+# 的排序偏好）。此前 repeat 干预 null 的前提（blindspot 主导上限）已被 funv 解除。
+# 配对对照 = armA_frontier_combo_max1500_funv（同 seed 同栈 rp=0，91.0% / 848.3 步）。
+# 判据：统一套件总步数显著下降 × 成功率余量消耗（91% 基线可换效率）。
+arm: A
+stage0_options: 40000
+stage1_options: 120000
+stage1_eps_restart: 0.05
+stage1_lr: null
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: true
+swanlab_project: BAMER-RL
+swanlab_mode: cloud
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true            # 同栈：frontier 引导
+fallback_unvisited: true       # 已转正（2026-11-22 用户确认），显式声明保持自文档
+dist_channel: true             # 感受野修复①：末通道 = BFS 距离场
+dilated_backbone: true         # 感受野修复②：主干 dilation 1/2/4（RF 7→15）
+learn_every: 2                 # 学习间隔减半更新频率
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+lambda_aux: 0.5
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+aux_head: true
+use_traj: true
+use_gru: false
+
+shape_potential: true
+shape_scale: 2000.0
+repeat_penalty: 0.5            # 本次唯一变更：落入已到访格的位移步 −0.5/步
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/armA_frontier_funv_rp05
+checkpoint_every_options: 10000
+smoke: false

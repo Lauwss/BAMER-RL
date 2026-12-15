@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BAMER 机器鼠 · 训练策略演示</title>
+<style>
+  :root {
+    --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #ffffff;
+    --accent: #2563eb; --ok: #059669; --warn: #d97706; --bad: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 24px 48px; background: var(--bg); color: var(--ink);
+    font: 14px/1.55 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  header h1 { font-size: 20px; margin: 0 0 4px; }
+  header .meta { color: var(--muted); font-size: 12.5px; }
+  header .meta a { color: var(--accent); text-decoration: none; }
+  .tabs { display: flex; gap: 8px; margin: 16px 0 12px; }
+  .tabs button {
+    padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px;
+    background: #f9fafb; cursor: pointer; font-size: 14px; color: var(--ink);
+  }
+  .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { display: flex; gap: 18px; align-items: flex-start; }
+  .stage { flex: 0 0 auto; }
+  canvas { border: 1px solid var(--line); border-radius: 6px; background: #fcfcfd; }
+  .controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .controls button {
+    min-width: 34px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 5px;
+    background: #fff; cursor: pointer; font-size: 13px;
+  }
+  .controls button:hover { border-color: var(--accent); }
+  .controls input[type=range] { flex: 1 1 200px; }
+  .controls select { padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; }
+  .controls label.gt { font-size: 13px; color: var(--muted); user-select: none; cursor: pointer; }
+  .eps { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .eps button {
+    padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px;
+    background: #fff; cursor: pointer; font-size: 12.5px; color: var(--ink);
+  }
+  .eps button.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .legend { margin-top: 10px; font-size: 12.5px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  aside { flex: 1 1 320px; min-width: 300px; display: flex; flex-direction: column; gap: 12px; }
+  .panel { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  .panel h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .badge { display: inline-block; padding: 1px 10px; border-radius: 10px; font-size: 12.5px; color: #fff; background: var(--accent); }
+  .badge.deliver { background: var(--ok); }
+  .badge.done { background: #065f46; }
+  .badge.fail { background: var(--bad); }
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; font-size: 13px; }
+  .kv .k { color: var(--muted); }
+  .stat-line { margin-top: 8px; font-size: 13.5px; }
+  #option-box div { font-size: 13px; margin-top: 2px; }
+  #option-box .kind { font-size: 15px; font-weight: 600; }
+  #event-log { font-size: 12.5px; max-height: 200px; overflow-y: auto; }
+  #event-log div { padding: 1px 0; color: var(--muted); }
+  #event-log div.hot { color: var(--ink); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 5px 10px; text-align: right; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }
+  .ok-t { color: var(--ok); font-weight: 600; }
+  .bad-t { color: var(--bad); font-weight: 600; }
+  .note { margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+  footer { margin-top: 26px; padding-top: 12px; border-top: 1px solid var(--line);
+           color: var(--muted); font-size: 12.5px; }
+  footer p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>BAMER 机器鼠 · 训练策略演示</h1>
+    <div class="meta" id="head-meta"></div>
+  </header>
+
+  <div class="tabs" id="suite-tabs"></div>
+
+  <main>
+    <section class="stage">
+      <canvas id="maze" width="640" height="640"></canvas>
+      <div class="controls">
+        <button id="btn-first" title="回到开头">⏮</button>
+        <button id="btn-back" title="后退 10 步">−10</button>
+        <button id="btn-play" title="播放/暂停">▶</button>
+        <button id="btn-fwd" title="前进 10 步">+10</button>
+        <button id="btn-last" title="跳到结尾">⏭</button>
+        <input id="slider" type="range" min="0" max="1" value="0">
+        <select id="speed">
+          <option value="2">2 步/秒</option>
+          <option value="5">5 步/秒</option>
+          <option value="10" selected>10 步/秒</option>
+          <option value="20">20 步/秒</option>
+          <option value="40">40 步/秒</option>
+        </select>
+        <label class="gt"><input id="gt-toggle" type="checkbox"> 真实地图对照</label>
+      </div>
+      <div class="eps" id="ep-list"></div>
+      <div class="legend">
+        <span><i style="background:#111827"></i>机器鼠</span>
+        <span><i style="background:#dc2626"></i>屈原 / 携带中</span>
+        <span><i style="background:#7c3aed"></i>昭君 / 携带中</span>
+        <span><i style="background:#059669"></i>终点·楚国</span>
+        <span><i style="background:#d97706"></i>终点·西汉</span>
+        <span><i style="background:#dbeafe"></i>已探索</span>
+        <span><i style="background:transparent;border:1.5px dashed #ef4444"></i>未知真实墙（对照）</span>
+      </div>
+    </section>
+
+    <aside>
+      <div class="panel">
+        <h3>当前状态</h3>
+        <div class="stat-line">步 <b id="st-step">0</b> / <span id="st-total">0</span>
+          <span class="badge" id="st-phase" style="margin-left:10px">搜寻阶段</span></div>
+        <div class="kv" style="margin-top:8px">
+          <span class="k">屈原</span><span id="st-qy">未识别</span>
+          <span class="k">昭君</span><span id="st-zj">未识别</span>
+          <span class="k">携带</span><span id="st-carry">无</span>
+          <span class="k">已送达</span><span id="st-dl">0 / 2</span>
+        </div>
+      </div>
+      <div class="panel" id="option-box">
+        <h3>当前决策（option）</h3>
+        <div class="kind" id="op-kind">—</div>
+        <div id="op-detail">—</div>
+        <div id="op-q" style="color:#6b7280"></div>
+      </div>
+      <div class="panel">
+        <h3>事件时间线</h3>
+        <div id="event-log"></div>
+      </div>
+    </aside>
+  </main>
+
+  <section>
+    <h3 style="margin:22px 0 0;font-size:14px">成绩单 <span id="sum-label" style="color:#6b7280;font-weight:400;font-size:12.5px"></span></h3>
+    <table id="sum-table"></table>
+    <div class="note" id="sum-note"></div>
+  </section>
+
+  <footer>
+    <p><b>任务</b>：机器鼠从未知 16×16 迷宫出生点出发，探索找到 屈原 / 昭君 两台状态机（进入其所在格即识别并自动拾取），送往对应终点 楚国 / 西汉（到达即自动派送）。核心指标：100% 完成下的总步数。</p>
+    <p><b>配方</b>：standard_v1 转正训练配方——3 通道输入 + trunk_width 16（14,501 参数），60k options 两阶段课程（stage0 教任务时机 / stage1 随机图泛化），γ0.999 / lr1e-4；本页数据由 <code>tools/record_demo.py</code> 从转正 checkpoint 贪心评估（ε=0）录制。</p>
+    <p><b>信息封闭（R1）</b>：机器鼠算法侧只能看到自身雷达扫描、位姿与交互事件；左侧画面的墙线是它的感知账本（黑色=墙、浅灰=确认无墙、空白=未知），"真实地图对照"仅供观众参考，不进入算法。</p>
+    <p><b>决策机制</b>：探索目标排序由 frontier + nearest 规则给出唯一候选，Q 网络负责任务时机决策（继续探索 vs 拾取 vs 派送）；"合法候选"数即每个决策点上 Q 的实际选择空间。</p>
+  </footer>
+</div>
+
+<script src="player.js"></script>
+<script src="demo_data.js"></script>
+<script>
+"use strict";
+const DATA = window.DEMO_DATA;
+const B = window.BAMER;
+
+const SUITES = [
+  { key: "official", label: "① 固定官方赛图" },
+  { key: "random",   label: "② 随机地图 ×10" },
+];
+
+const state = { suite: "official", ep: 0, step: 0, playing: false, speed: 10, showGT: false,
+                frames: null, gt: null };
+const $ = id => document.getElementById(id);
+const ctx = $("maze").getContext("2d");
+
+function suite() { return DATA.suites[state.suite]; }
+function ep() { return suite().episodes[state.ep]; }
+
+function buildNorm() {
+  const e = ep();
+  state.frames = B.normalizeFrames(e.frames, { delta: false });
+  state.gt = B.normalizeGt(e.gt);
+}
+
+/* ---- 事件索引（每局缓存一次）---- */
+const evCache = new Map();
+function eventList(epObj) {
+  if (evCache.has(epObj)) return evCache.get(epObj);
+  const out = [];
+  epObj.frames.forEach((f, k) => {
+    (f.e || []).forEach(([code, p]) => out.push({ step: k, code, p }));
+  });
+  evCache.set(epObj, out);
+  return out;
+}
+
+/* ---- 绘制（共享模块）---- */
+function draw() {
+  B.drawMaze(ctx, { frames: state.frames, gt: state.gt }, state.step, { showGT: state.showGT });
+}
+
+/* ---- 面板 ---- */
+function updatePanels() {
+  const e = ep(), f = state.frames[state.step], m = e.metrics;
+  const last = state.frames.length - 1;
+  $("st-step").textContent = state.step;
+  $("st-total").textContent = last;
+  $("slider").value = state.step;
+
+  const phase = $("st-phase");
+  if (!m.success) { phase.textContent = "超时失败"; phase.className = "badge fail"; }
+  else if (state.step >= last) { phase.textContent = "任务完成 ✓"; phase.className = "badge done"; }
+  else if (m.search !== null && state.step >= m.search) { phase.textContent = "派送阶段"; phase.className = "badge deliver"; }
+  else { phase.textContent = "搜寻阶段"; phase.className = "badge"; }
+
+  const idq = (f.id || [0, 0])[0], idz = (f.id || [0, 0])[1];
+  const dlq = (f.dl || [0, 0])[0], dlz = (f.dl || [0, 0])[1];
+  $("st-qy").innerHTML = dlq ? "已送达 ✓" : (idq ? "已识别（未送达）" : "未识别");
+  $("st-zj").innerHTML = dlz ? "已送达 ✓" : (idz ? "已识别（未送达）" : "未识别");
+  $("st-carry").textContent = f.car ? B.colors.DLABEL[f.car] : "无";
+  $("st-dl").textContent = `${dlq + dlz} / 2`;
+
+  if (f.opt) {
+    $("op-kind").textContent = B.kindLabel(f.opt.k, f.opt.t);
+    $("op-detail").textContent =
+      `合法候选 ${f.opt.n} 个（其中探索 ${f.opt.ne}）· 选项号 ${f.opt.o}`;
+    $("op-q").textContent = f.opt.q
+      ? `Q（合法集均值 ${f.opt.q.q_mean.toFixed(2)} / 最大 ${f.opt.q.q_max.toFixed(2)}）`
+      : "";
+  } else {
+    $("op-kind").textContent = "出生观察";
+    $("op-detail").textContent = "尚未开始第一个 option";
+    $("op-q").textContent = "";
+  }
+
+  const evs = eventList(e).filter(ev => ev.step <= state.step);
+  const log = $("event-log"); log.innerHTML = "";
+  evs.slice(-10).forEach((ev, i, arr) => {
+    const div = document.createElement("div");
+    div.textContent = `step ${ev.step} · ${B.evLabel(ev)}`;
+    if (i === arr.length - 1) div.className = "hot";
+    log.appendChild(div);
+  });
+  if (!evs.length) log.innerHTML = '<div style="color:#9ca3af">（尚无事件）</div>';
+}
+
+/* ---- 成绩单 ---- */
+function renderSummary() {
+  const s = suite(), eps = s.episodes;
+  $("sum-label").textContent = `— ${s.label}`;
+  let html = "<tr><th>#</th><th>seed</th><th>结果</th><th>总步数</th><th>搜寻</th><th>派送</th><th>options</th><th>探索率</th></tr>";
+  eps.forEach((e, i) => {
+    const m = e.metrics;
+    html += `<tr><td>${i + 1}</td><td title="${e.seed}">${state.suite === "official" ? "官方图" : e.seed}</td>`
+      + `<td class="${m.success ? "ok-t" : "bad-t"}">${m.success ? "100% ✓" : "失败"}</td>`
+      + `<td>${m.steps}</td><td>${m.search !== null ? m.search : "—"}</td><td>${m.delivery !== null ? m.delivery : "—"}</td>`
+      + `<td>${m.options}</td><td>${(m.explored * 100).toFixed(0)}%</td></tr>`;
+  });
+  const ok = eps.filter(e => e.metrics.success);
+  const avg = ok.length ? (ok.reduce((a, e) => a + e.metrics.steps, 0) / ok.length).toFixed(1) : "—";
+  html += `<tr class="total"><td colspan="2">汇总</td><td>${ok.length}/${eps.length}</td>`
+    + `<td>${avg}（成功均值）</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
+  $("sum-table").innerHTML = html;
+  $("sum-note").textContent =
+    state.suite === "official"
+      ? "官方图为固定布点的确定性场景；该成绩与项目登记的零参数规则 baseline（409 步）逐位同数。"
+      : "随机图 = held-out 评估协议同款（braiding 0.8 + 补环 U[25,50] + 随机布点），seed 取协议前 10 个；held-out 全量 100 seeds 参考：100% / 461.7 步。";
+}
+
+/* ---- 套件/局切换 ---- */
+function renderTabs() {
+  const el = $("suite-tabs"); el.innerHTML = "";
+  SUITES.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    if (state.suite === s.key) b.className = "active";
+    b.onclick = () => { state.suite = s.key; state.ep = 0; renderTabs(); renderEps(); buildNorm(); goto(0); renderSummary(); };
+    el.appendChild(b);
+  });
+}
+function renderEps() {
+  const el = $("ep-list"); el.innerHTML = "";
+  suite().episodes.forEach((e, i) => {
+    const b = document.createElement("button");
+    const m = e.metrics;
+    b.textContent = (suite().episodes.length > 1 ? `#${i + 1} ` : "") + (m.success ? `${m.steps} 步 ✓` : "失败");
+    b.title = `seed ${e.seed} · ${m.steps} 步（搜寻 ${m.search !== null ? m.search : "—"} / 派送 ${m.delivery !== null ? m.delivery : "—"}）`;
+    if (state.ep === i) b.className = "active";
+    b.onclick = () => { state.ep = i; renderEps(); buildNorm(); goto(0); };
+    el.appendChild(b);
+  });
+}
+
+/* ---- 播放 ---- */
+let acc = 0, lastT = null;
+function goto(k) {
+  state.step = Math.max(0, Math.min(state.frames.length - 1, k));
+  $("slider").max = state.frames.length - 1;
+  draw(); updatePanels();
+}
+function tick(t) {
+  if (state.playing) {
+    if (lastT !== null) {
+      acc += (t - lastT) / 1000 * state.speed;
+      let adv = Math.floor(acc);
+      if (adv > 0) { acc -= adv; goto(state.step + adv); }
+      if (state.step >= state.frames.length - 1) setPlay(false);
+    }
+    lastT = t;
+  } else lastT = null;
+  requestAnimationFrame(tick);
+}
+function setPlay(on) {
+  state.playing = on; $("btn-play").textContent = on ? "⏸" : "▶";
+  if (on && state.step >= state.frames.length - 1) goto(0);
+}
+
+/* ---- 事件绑定 ---- */
+$("btn-first").onclick = () => { setPlay(false); goto(0); };
+$("btn-last").onclick  = () => { setPlay(false); goto(state.frames.length - 1); };
+$("btn-back").onclick  = () => { setPlay(false); goto(state.step - 10); };
+$("btn-fwd").onclick   = () => { setPlay(false); goto(state.step + 10); };
+$("btn-play").onclick  = () => setPlay(!state.playing);
+$("slider").oninput    = e => { setPlay(false); goto(+e.target.value); };
+$("speed").onchange    = e => { state.speed = +e.target.value; };
+$("gt-toggle").onchange = e => { state.showGT = e.target.checked; draw(); };
+document.addEventListener("keydown", ev => {
+  if (ev.key === " ") { ev.preventDefault(); setPlay(!state.playing); }
+  if (ev.key === "ArrowRight") { setPlay(false); goto(state.step + 1); }
+  if (ev.key === "ArrowLeft")  { setPlay(false); goto(state.step - 1); }
+});
+
+/* ---- 启动 ---- */
+$("head-meta").innerHTML =
+  `standard_v1 转正配方 · 3 通道 + trunk 16（14,501 参数）· 60k options 两阶段课程`
+  + ` · checkpoint: ${DATA.checkpoint.split("/").pop()} · 录制于 ${DATA.generated}`
+  + ` · <a href="train.html">→ 训练过程回放（每个 episode）</a>`;
+renderTabs(); renderEps(); buildNorm(); renderSummary(); goto(0);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
