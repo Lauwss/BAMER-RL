@@ -55,6 +55,28 @@ def test_band_superset():
     print("[band ⊇ nearest] OK")
 
 
+def test_topk_nearest():
+    """nearest_top3/top5：固定最近 k 个（按距离,格字典序）；⊇ nearest，≤k，不足全给。"""
+    env, belief = scanned_env_belief(seed=7)
+    reach = frontier_cells(belief) - {belief.cell}
+    for k, mode in ((3, "nearest_top3"), (5, "nearest_top5")):
+        top = _rule_cells(belief, reach, mode)
+        nearest = _rule_cells(belief, reach, "nearest")
+        assert nearest <= top, f"{mode} 必须包含最近点"
+        assert len(top) == min(k, len(reach)), (mode, len(top), len(reach))
+        # 逐点核对：top-k = 按 (距离, 格) 升序前 k 个
+        from algo.actions import _cell_dists
+        dist = _cell_dists(belief, reach)
+        expected = {c for _, c in sorted((d, c) for c, d in dist.items())[:k]}
+        assert top == expected, (mode, top, expected)
+    # 池小于 k 时全部保留
+    small = set(sorted(reach)[:2])
+    assert _rule_cells(belief, small, "nearest_top5") == _rule_cells(
+        belief, small, "nearest_top3")
+    env.close()
+    print("[top3/top5 ⊇ nearest] OK")
+
+
 def test_mask_never_empty_with_rule():
     """规则 + frontier/fallback 组合下合法集非空（含 Pick/Deliver 位）。"""
     for seed in (3, 11, 29, 47):
@@ -113,9 +135,12 @@ def test_single_bfs_equals_per_target_bfs():
             if not ref:
                 continue
             near = min(ref.values())
+            ranked = sorted((ln, c) for c, ln in ref.items())
             want = {
                 "nearest": {min((ln, c) for c, ln in ref.items())[1]},
                 "nearest_band": {c for c, ln in ref.items() if ln <= near * 1.5},
+                "nearest_top3": {c for _, c in ranked[:3]},
+                "nearest_top5": {c for _, c in ranked[:5]},
             }
             for mode, expected in want.items():
                 got = _rule_cells(belief, pool, mode)
@@ -156,6 +181,7 @@ def test_unvisited_pool():
 if __name__ == "__main__":
     test_nearest_single_point()
     test_band_superset()
+    test_topk_nearest()
     test_mask_never_empty_with_rule()
     test_empty_pool_no_restrict()
     test_single_bfs_equals_per_target_bfs()

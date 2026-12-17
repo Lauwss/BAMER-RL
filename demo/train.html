@@ -162,7 +162,7 @@
 
   <section class="curves">
     <div class="panel">
-      <h3>训练信息 · 总览曲线（点击曲线或条带跳转到对应 episode）</h3>
+      <h3>训练信息 · 总览曲线（默认贪心 mini-eval；点击图例切换训练指标，点击曲线或条带跳转到对应 episode）</h3>
       <div class="cur-big" id="cur-big"></div>
       <div class="series-bar" id="series-bar"></div>
       <canvas id="curves" width="1040" height="230"></canvas>
@@ -181,9 +181,9 @@
   </section>
 
   <footer>
-    <p><b>数据来源</b>：录制开启的示意训练（<code>record_episodes: true</code>，stage0 3000 + stage1 3000 options，standard_v1 配方缩小预算）。<code>algo/recorder.py</code> 的只读 env 代理逐 episode 记录全部低层步；<code>tools/export_train_demo.py</code> 导出本页数据。单测保证开启/关闭录制两路训练日志逐字节一致（零 RNG 消耗、语义不变）。</p>
-    <p><b>阶段语义</b>：stage0 = 搜寻课程（找出全部 POI 即终止，奖励只含识别里程碑）；stage1 = 完整任务（随机 braided 地图，拾取并送达两台机器）。ε = 探索率：stage0 从 0.10 线性退火，阶段切换后恒 0.05；"ε 随机动作"表示该决策未经过 Q 网络（随机采样）。</p>
-    <p><b>加速播放（episode 当时间轴）</b>：两种加速——①"加速 · Nms/option"把每个 option（一次宏动作）压成固定时长，整集时长 ≈ options 数 × Nms；②"整段 N 秒 + ▶▶ 看整段训练"按目标总时长自动换算每 option 时长（每 option = 目标秒数 ÷ 总 options 数），本示意 run 可在 <b>30 秒–1 分钟</b>内看完全部 61 集。加速时每帧仍按 option 内步数均分推进（不是跳播），显示端每 tick 只重绘一次。"按步速播放"保留逐步细看。</p>
+    <p><b>数据来源</b>：录制开启的固定场景训练（<code>record_episodes: true</code>，官方固定地图 + 固定状态机（屈原(7,11)/昭君(2,9)），全 17 通道，探索规则 <code>nearest_top3</code>，步数上限 600，总预算 stage0 2500 + stage1 7500 options，共 173 集）。<code>algo/recorder.py</code> 的只读 env 代理逐 episode 记录全部低层步；<code>tools/export_train_demo.py</code> 导出本页数据。单测保证开启/关闭录制两路训练日志逐字节一致（零 RNG 消耗、语义不变）。</p>
+    <p><b>阶段语义</b>：stage0 = 搜寻课程（找出全部 POI 即终止，奖励只含识别里程碑）；stage1 = 完整任务（同一固定官方地图与固定布点，拾取并送达两台机器）。ε = 探索率：stage0 从 0.10 线性退火，阶段切换后恒 0.05；"ε 随机动作"表示该决策未经过 Q 网络（随机采样）。图表默认显示 <b>mini-eval（贪心 ε=0，独立评估、不写 buffer）</b>的步数与成功率；带 ε 的单集训练曲线可在图例中切换对照。</p>
+    <p><b>加速播放（episode 当时间轴）</b>：两种加速——①"加速 · Nms/option"把每个 option（一次宏动作）压成固定时长，整集时长 ≈ options 数 × Nms；②"整段 N 秒 + ▶▶ 看整段训练"按目标总时长自动换算每 option 时长（每 option = 目标秒数 ÷ 总 options 数），本示意 run 可在 <b>30 秒–1 分钟</b>内看完全部 173 集。加速时每帧仍按 option 内步数均分推进（不是跳播），显示端每 tick 只重绘一次。"按步速播放"保留逐步细看。</p>
     <p><b>信息封闭（R1）</b>：画面墙线是机器鼠的感知账本（黑=墙、浅灰=确认无墙、空白=未知）；"真实地图对照"仅供观众参考，不进入算法。</p>
   </footer>
 </div>
@@ -306,14 +306,19 @@ function draw() {
 
 /* ---- 训练总览曲线 ---- */
 const SERIES = [
-  { key: "steps", label: "步数", color: "#2563eb", pick: e => e.steps, unit: false, lw: 2.2 },
-  { key: "reward", label: "奖励", color: "#d97706", pick: e => e.reward, unit: false, lw: 2.2 },
-  { key: "success", label: "成功率（窗 20）", color: "#059669", pick: null, unit: true },
+  { key: "meval_steps", label: "mini-eval 步数（贪心 ε=0）", color: "#0ea5e9",
+    pick: null, unit: false, lw: 2.5, sparse: true, fmt: v => v.toFixed(0) },
+  { key: "meval_success", label: "mini-eval 成功率（贪心 ε=0）", color: "#065f46",
+    pick: null, unit: true, lw: 2.5, sparse: true, fmt: v => (v * 100).toFixed(0) + "%" },
+  { key: "steps", label: "步数（训练集，含 ε）", color: "#2563eb", pick: e => e.steps, unit: false, lw: 1.5 },
+  { key: "reward", label: "奖励（训练集，含 ε）", color: "#d97706", pick: e => e.reward, unit: false, lw: 1.5 },
+  { key: "success", label: "训练成功率（窗 20）", color: "#059669", pick: null, unit: true },
   { key: "eps", label: "ε", color: "#7c3aed", pick: e => e.epsilon, unit: true },
   { key: "td", label: "td_loss", color: "#6b7280",
     pick: e => (typeof e.td_loss === "number" ? e.td_loss : null), unit: false },
 ];
-const enabled = { steps: true, reward: true, success: true, eps: true, td: false };
+const enabled = { steps: false, reward: false, success: false, eps: false, td: false,
+                  meval_steps: true, meval_success: true };
 const CM = { l: 12, r: 12, t: 12, b: 20 };   // 曲线画布边距
 
 function rollingSuccess() {
@@ -327,8 +332,19 @@ function rollingSuccess() {
   return out;
 }
 const ROLL = rollingSuccess();
+function miniSeries(field) {
+  const out = new Array(N_EP).fill(null);
+  (IDX.miniEval || []).forEach(r => {
+    const v = r[field];
+    if (v === null || v === undefined || isNaN(v)) return;
+    out[epIndexForOptions(r.options)] = v;
+  });
+  return out;
+}
 function seriesValues(s) {
   if (s.key === "success") return ROLL;
+  if (s.key === "meval_steps") return miniSeries("mean_total_steps");
+  if (s.key === "meval_success") return miniSeries("success_rate");
   return IDX.episodes.map(e => s.pick(e));
 }
 function xAt(i) { return CM.l + (N_EP <= 1 ? 0 : i / (N_EP - 1) * (1040 - CM.l - CM.r)); }
@@ -359,26 +375,29 @@ function drawCurves() {
     if (lo === hi) { hi = lo + 1; }
     c.strokeStyle = s.color; c.lineWidth = s.lw || 1.5; c.beginPath();
     let started = false;
+    const pts = [];
     vals.forEach((v, i) => {
-      if (v === null || v === undefined || isNaN(v)) { started = false; return; }
+      if (v === null || v === undefined || isNaN(v)) { if (!s.sparse) started = false; return; }
       const y = y1 - (v - lo) / (hi - lo) * (y1 - y0);
-      if (!started) { c.moveTo(xAt(i), y); started = true; } else c.lineTo(xAt(i), y);
+      const x = xAt(i);
+      if (!started) { c.moveTo(x, y); started = true; } else c.lineTo(x, y);
+      if (s.sparse) pts.push([x, y, v]);
     });
     c.stroke();
+    if (s.sparse) {
+      pts.forEach(p => {
+        c.beginPath(); c.arc(p[0], p[1], 3.5, 0, 7);
+        c.fillStyle = s.color; c.fill();
+        if (s.fmt) {
+          c.font = "11px sans-serif"; c.textAlign = "left";
+          c.fillStyle = s.color; c.fillText(s.fmt(p[2]), p[0] + 6, p[1] - 5);
+        }
+      });
+    }
     c.fillStyle = s.color; c.font = "11px sans-serif"; c.textAlign = "left";
     c.fillText(`${s.label} ${lo.toFixed(1)}~${hi.toFixed(1)}`, CM.l + 2, labelY);
     labelY += 13;
   });
-  // mini-eval 打点（成功率，方块）
-  if (enabled.success && IDX.miniEval && IDX.miniEval.length) {
-    c.fillStyle = "#065f46";
-    IDX.miniEval.forEach(r => {
-      if (r.success_rate === null) return;
-      const i = epIndexForOptions(r.options);
-      const y = y1 - r.success_rate * (y1 - y0);
-      c.fillRect(xAt(i) - 3, y - 3, 6, 6);
-    });
-  }
   // 当前集竖线
   c.strokeStyle = "#111827"; c.lineWidth = 1; c.setLineDash([3, 3]);
   c.beginPath(); c.moveTo(xAt(state.ep), y0); c.lineTo(xAt(state.ep), y1); c.stroke();
@@ -628,7 +647,7 @@ function renderSeriesBar() {
     + ` · learn_every ${r.learn_every} · γ${r.gamma} / lr${r.lr} · 录制于 ${meta.generated}`;
   const st = meta.stage_starts || {};
   $("stage-label").textContent =
-    `纵轴各自归一化（成功率/ε 固定 0~1）；阴影 = stage1 起点（episode ${st.stage1 !== undefined ? st.stage1 : "—"}）`
+    `纵轴各自归一化（比率类固定 0~1）；默认显示贪心 mini-eval（ε=0，独立评估）；阴影 = stage1 起点（episode ${st.stage1 !== undefined ? st.stage1 : "—"}）`
     + `；阶段分界：stage0 ×${st.stage1 !== undefined ? st.stage1 : "?"} 集 / stage1 ×${N_EP - (st.stage1 || 0)} 集`;
   renderSeriesBar();
   drawCurves(); drawStrip();

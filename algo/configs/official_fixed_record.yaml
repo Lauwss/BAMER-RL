@@ -1,0 +1,47 @@
+# 官方固定图主配置（开启逐 episode 录制，供训练可视化导出）。
+# 与 official_fixed.yaml 相同训练语义，仅增加 record_episodes: true，
+# 输出到 algo/runs/official_fixed_record（含 record/episodes.jsonl）。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: false
+env_max_steps: 600
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+eval_every_options: 2000
+eval_mini_seeds: 3
+maze_n: 16
+maze_fixed: official
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+channel_keep: null
+explore_rule: nearest_top3
+learn_every: 2
+
+# 训练总预算 10K options（10k = 2500 + 7500）
+stage0_options: 2500
+stage1_options: 7500
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/official_fixed_record
+checkpoint_every_options: 10000
+smoke: false
+
+record_episodes: true

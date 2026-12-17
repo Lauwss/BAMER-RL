@@ -166,6 +166,10 @@ def _rule_cells(belief: BeliefState, pool: Set[Cell], mode: str) -> Set[Cell]:
     （frontier/fallback 之后），规则只做进一步收窄：
       nearest       → 最近单点（BFS 原语数 argmin，tie 取 (x,y) 字典序）
       nearest_band  → 距离 ≤ 1.5× 最近的带宽集（Q 在带宽内保留排序权）
+      nearest_top3  → 距离最近的 3 个候选（固定基数，Q 在 top3 内排序）
+      nearest_top5  → 距离最近的 5 个候选（固定基数，Q 在 top5 内排序）
+    top-k 按 (距离, (x,y) 字典序) 升序取前 k（不足 k 个全给），
+    nearest_topk 是 nearest_band 的固定基数替代（避免近距带宽退化为单点）。
     返回空集 = 不限制（池空/全不可达的保底，合法集非空性质由调用方保证）。
     实现注记：距离由一次单源 BFS 全给（_cell_dists），不再逐候选跑 bfs_path。
     """
@@ -177,6 +181,10 @@ def _rule_cells(belief: BeliefState, pool: Set[Cell], mode: str) -> Set[Cell]:
         return {min((ln, c) for c, ln in dist.items())[1]}
     if mode == "nearest_band":
         return {c for c, ln in dist.items() if ln <= near_len * 1.5}
+    if mode in ("nearest_top3", "nearest_top5"):
+        k = int(mode.rsplit("top", 1)[1])
+        ranked = sorted((ln, c) for c, ln in dist.items())
+        return {c for _, c in ranked[:k]}
     raise ValueError(f"explore_rule 非法: {mode!r}")
 
 
@@ -254,7 +262,9 @@ def legal_mask(belief: BeliefState, frontier_only: bool = False,
     会令贪心在已到访格间极限环绕（failure_anatomy 实测末段 ~560 步零进展）。
     未到访集为空（全覆盖）时回退全可达集，保证合法集非空。
     explore_rule（2026-11-23 降 repeat/步数，oracle 实证）：在上述池内再做规则
-    收窄——"nearest" 单点 / "nearest_band" 1.5× 带宽。规则集空 = 不限制保底。
+    收窄——"nearest" 单点 / "nearest_band" 1.5× 带宽 /
+    "nearest_top3"/"nearest_top5" 固定最近 k 个候选（Q 在 top-k 内排序）。
+    规则集空 = 不限制保底。
     "unvisited"（2026-12-03 搜索效率实验，默认关）：目标池整体切换为"可达未访
     格"（不再只在前沿内选），池内仍取最近单点；未访集为空时回落上述
     frontier/fallback 语义。与 frontier_only 的差异 = 已观测但未踩的格也进入

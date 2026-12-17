@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""演示录制（2026-11-24）：standard_v1 转正 checkpoint 逐步回放数据 → demo/demo_data.js。
+"""演示录制（2026-11-24）：官方固定图主模型 checkpoint 逐步回放数据 → demo/demo_data.js。
 
 两套件：
     official = 固定官方 PPT 赛图（maze_fixed="official"，场景确定性，1 集）；
@@ -17,9 +17,9 @@ env.step 后才 b.observe），故实现为 pending 帧惰性落账，保证帧�
 同步；episode 结束统一冲账。
 
 用法：
-    python tools/record_demo.py --config algo/configs/standard_v1.yaml \
-        --checkpoint algo/runs/standard_v1/checkpoint_stage1_final.pt \
-        --random-seeds 10 --out demo/demo_data.js
+    python tools/record_demo.py
+        # 默认：algo/configs/demo.yaml + algo/runs/official_fixed/checkpoint_stage1_final.pt
+        # 生成 demo/demo_data.js（官方固定图 + 随机图 ×10 套件）
 """
 import argparse
 import json
@@ -34,6 +34,7 @@ import numpy as np
 from algo.actions import IDX_DELIVER, IDX_PICK, N_EXPLORE, legal_mask, option_target
 from algo.agent import SMDPDQNAgent
 from algo.belief import BeliefState, HEADINGS
+from algo.eval import omniscient_reference_path
 from algo.executor import Executor
 from algo.trainer import TrainConfig, build_fixed_maze, input_channels
 from bamer_env.env import BamerEnv
@@ -172,8 +173,12 @@ class DemoRecorder:
         self._flush()
 
 
-def record_episode(agent, cfg: TrainConfig, seed: int) -> dict:
-    """贪心跑一条完整 episode 并录制（口径同 algo.eval.run_eval_episode）。"""
+def record_episode(agent, cfg: TrainConfig, seed: int, with_optimal: bool = False) -> dict:
+    """贪心跑一条完整 episode 并录制（口径同 algo.eval.run_eval_episode）。
+
+    with_optimal=True 时在 gt 中附带全图已知最优路径（固定官方图演示对照用）：
+    gt["optimal"] = {"steps": int, "cells": [[x,y], ...]}。
+    """
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range, scan_memo=cfg.scan_memo,
                          use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
     executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan,
@@ -184,6 +189,10 @@ def record_episode(agent, cfg: TrainConfig, seed: int) -> dict:
                                    noise_sigma=0.0))
     rec = DemoRecorder(env, belief)
     obs, info = rec.reset(seed=seed)                # 走代理：采集 GT + 生成初始帧
+    if with_optimal:
+        opt = omniscient_reference_path(env.scene)
+        if opt is not None:
+            rec.gt["optimal"] = {"steps": int(opt["steps"]), "cells": opt["cells"]}
     belief.reset(env.scene.maze.n)
     belief.observe(obs, info)
     steps = 0
@@ -237,9 +246,10 @@ def record_episode(agent, cfg: TrainConfig, seed: int) -> dict:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="演示回放数据录制（standard_v1 checkpoint）")
-    ap.add_argument("--config", default="algo/configs/standard_v1.yaml")
-    ap.add_argument("--checkpoint", default="algo/runs/standard_v1/checkpoint_stage1_final.pt")
+    ap = argparse.ArgumentParser(description="演示回放数据录制（17 通道 nearest_top3 固定场景 checkpoint）")
+    ap.add_argument("--config", default="algo/configs/demo.yaml")
+    ap.add_argument("--checkpoint",
+                    default="algo/runs/official_fixed/checkpoint_stage1_final.pt")
     ap.add_argument("--random-seeds", type=int, default=10, help="随机图套件 seed 数")
     ap.add_argument("--out", default="demo/demo_data.js")
     args = ap.parse_args()
@@ -262,10 +272,10 @@ def main() -> None:
     cfg_official = TrainConfig.from_yaml(args.config)
     cfg_official.maze_fixed = "official"
     cfg_official.env_randomize = False
-    ep = record_episode(agent, cfg_official, seed=0)
+    ep = record_episode(agent, cfg_official, seed=0, with_optimal=True)
     suites["official"] = {
         "label": "固定官方赛图",
-        "note": "官方 PPT 赛图、固定布点——场景确定性，回放恒为同一条轨迹",
+        "note": "官方 PPT 赛图、固定官方布点（屈原(7,11)/昭君(2,9)）——场景确定性，回放恒为同一条轨迹",
         "episodes": [ep],
     }
     m = ep["metrics"]

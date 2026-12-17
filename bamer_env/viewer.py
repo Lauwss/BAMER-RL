@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""展示层（M1.3，PLAN.md 阶段一）——成果呈现要求的实现载体。
+"""展示层（M1.3）——成果呈现要求的实现载体。
 
 | 成果要求           | 本模块实现                                              |
 | ------------------ | ------------------------------------------------------- |
@@ -16,7 +16,7 @@
     env = BamerEnv(max_steps=800)
     frames = record_episode(env, my_policy)          # my_policy(obs, info) -> action
     animator = EpisodeAnimator(env.scene, frames, max_steps=env.max_steps)
-    animator.save_gif("docs/_demo_exploration.gif", fps=12, stride=4)
+    animator.save_gif("docs/assets/demo_exploration.gif", fps=12, stride=4)
 
 说明：状态机标记在"识别后"才显示（呈现探索发现过程）；终点图标为题目公开
 信息始终显示。展示层供环境侧/汇报使用，不进入算法侧数据流（R1 不受影响）。

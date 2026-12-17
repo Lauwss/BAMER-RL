@@ -16,7 +16,7 @@
 - option 帧区间与帧上的 oi 标记一致；成功集终帧送达完成。
 
 用法：
-    python tools/export_train_demo.py --run algo/runs/standard_v1_smoke_record \
+    python tools/export_train_demo.py --run algo/runs/official_fixed_record \
         --out demo/train_data [--per-chunk 100] [--check-only]
 """
 import argparse

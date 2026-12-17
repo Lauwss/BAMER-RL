@@ -1,0 +1,41 @@
+# 演示/评估配置：standard_v1 评估口径 + 全 17 通道 + nearest_top3。
+# 供 tools/record_demo.py 使用（官方固定图套件 + 随机图套件）。
+arm: A
+stage1_eps_restart: 0.05
+
+env_randomize: true
+env_max_steps: 1500
+lidar_n_beams: 180
+lidar_max_range: 2.0
+swanlab: false
+swanlab_project: BAMER-RL
+swanlab_mode: cloud
+eval_every_options: 10000
+eval_mini_seeds: 3
+maze_n: 16
+maze_braiding_stage0: 0.0
+maze_loops_stage0: [0, 30]
+maze_braiding_stage1: 0.8
+maze_loops_stage1: [25, 50]
+frontier_mask: true
+fallback_unvisited: true
+channel_keep: null
+explore_rule: nearest_top3
+learn_every: 2
+
+gamma: 0.999
+lr: 1.0e-4
+batch_size: 64
+target_sync_options: 1000
+warmup_options: 2000
+grad_clip: 10.0
+eps_start: 0.10
+eps_end: 0.02
+eps_anneal_options: 20000
+capacity: 100000
+cuda_graph: true
+
+seed: 0
+out_dir: algo/runs/standard_v1
+checkpoint_every_options: 10000
+smoke: false

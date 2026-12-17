@@ -5,7 +5,7 @@
 帧与 option 边界，供 `demo/train.html` 训练过程可视化（数据由
 `tools/export_train_demo.py` 从 `record/episodes.jsonl` 导出）。
 
-铁律（AGENT.md §4 语义不变）：
+铁律（语义不变）：
 - 只读：不调用 `env.step`、不消耗任何 RNG（环境 seed 流 / ε 流 / 采样流 / torch）；
 - `TrainConfig.record_episodes=False`（默认）时本模块完全不参与，训练逐位不变；
 - GT（scene 墙线/布点）只在录制侧使用（评估侧特权，R1 不受影响——算法侧

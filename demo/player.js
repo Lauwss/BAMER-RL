@@ -14,7 +14,7 @@ window.BAMER = (function () {
   "use strict";
   var N = 16, CELL = 38, PAD = 12;
   var INK = "#111827", FREE = "#d1d5db", GTW = "#ef4444", VIS = "#dbeafe",
-      PATH = "#93c5fd", TGT = "#2563eb";
+      PATH = "#93c5fd", TGT = "#2563eb", OPT = "#f97316";
   var MCOLOR = { quyuan: "#dc2626", zhaojun: "#7c3aed" };
   var MCHAR = { quyuan: "屈", zhaojun: "昭" };
   var DCOLOR = { chuguo: "#059669", xihan: "#d97706" };
@@ -83,6 +83,7 @@ window.BAMER = (function () {
       ws: decode1(gt.maze_s), ww: decode1(gt.maze_w),
       machines: gt.machines, dests: gt.dests, delivery: gt.delivery,
       start: gt.start, start_heading: gt.start_heading,
+      optimal: gt.optimal || null,
     };
   }
 
@@ -132,6 +133,19 @@ window.BAMER = (function () {
     // 外框（场景边界恒为墙；左上角 = 顶行 cy(N-1)）
     ctx.strokeStyle = INK; ctx.lineWidth = 3;
     ctx.strokeRect(cx(0), cy(N - 1), N * CELL, N * CELL);
+
+    // 全图已知最优路径（固定官方图演示对照；橙色虚线，独立于 GT 墙对照开关）
+    if (opts.showOpt !== false && gt && gt.optimal && gt.optimal.cells) {
+      var oc = gt.optimal.cells;
+      ctx.strokeStyle = OPT; ctx.lineWidth = 5; ctx.lineCap = "round";
+      ctx.lineJoin = "round"; ctx.setLineDash([9, 6]); ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      for (var ko = 0; ko < oc.length; ko++) {
+        var ox = cx(oc[ko][0]) + CELL / 2, oy = cy(oc[ko][1]) + CELL / 2;
+        ko === 0 ? ctx.moveTo(ox, oy) : ctx.lineTo(ox, oy);
+      }
+      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
 
     // GT 对照：未知真实墙（红虚线）+ 未识别布点虚影
     if (opts.showGT && gt) {
@@ -269,7 +283,7 @@ window.BAMER = (function () {
   return {
     N: N, CELL: CELL, PAD: PAD,
     colors: { INK: INK, FREE: FREE, GTW: GTW, VIS: VIS, PATH: PATH, TGT: TGT,
-              MCOLOR: MCOLOR, DCOLOR: DCOLOR, MCHAR: MCHAR, DCHAR: DCHAR, DLABEL: DLABEL },
+              OPT: OPT, MCOLOR: MCOLOR, DCOLOR: DCOLOR, MCHAR: MCHAR, DCHAR: DCHAR, DLABEL: DLABEL },
     decode2: decode2, decode1: decode1, applyDelta: applyDelta,
     normalizeFrames: normalizeFrames, normalizeGt: normalizeGt,
     drawMaze: drawMaze, optionStart: optionStart,

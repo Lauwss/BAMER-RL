@@ -1,5 +1,4 @@
-# 冒烟配置（本地分钟级管线验证，非训练成绩）
-# 用法：python tools/smoke_train.py --config algo/configs/smoke.yaml
+# 冒烟测试配置：小预算（120 options）验证训练管线；测试夹具使用。
 arm: C                       # 从头直训（前馈版本身即消融对照）
 stage1_options: 120          # option 预算（冒烟级）
 stage0_options: 0

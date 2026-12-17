@@ -1,56 +1,35 @@
 # -*- coding: utf-8 -*-
-"""Gymnasium 环境封装（M1.2，PLAN.md 阶段一）。
+"""Gymnasium 环境封装（BamerEnv）。
 
 用法示例：
     from bamer_env.env import BamerEnv
 
-    env = BamerEnv()                       # 默认 PPT 场景（官方迷宫 + 默认布点）
+    env = BamerEnv()                       # 默认官方固定场景
     obs, info = env.reset(seed=42)
     obs, reward, terminated, truncated, info = env.step(0)   # 0=F 1=TL 2=TR 3=TB
 
-    env = BamerEnv(randomize=True)         # 每次 reset 随机迷宫 + 随机布点（种子走 reset(seed=)）
+    env = BamerEnv(randomize=True)         # 每次 reset 随机迷宫 + 随机布点
     env = BamerEnv(max_steps=500)
 
-    # R2 代码冻结接口：测试开始后不改代码，经 reset(options=...) 注入新布点
-    env.reset(options={"state_machines": {"quyuan": (5, 3), "zhaojun": (9, 13)}})
+    # 运行时注入场景（不修改代码）
+    env.reset(options={"state_machines": {"quyuan": (7, 11), "zhaojun": (2, 9)}})
 
-**占位契约声明（M2.6 契约冻结前不代表最终设计）**：
-- 动作空间：Discrete(4) = D5 低层原语 {F 前进一格, TL 左转, TR 右转, TB 后转}，
-  每个动作恰计 1 step（含旋转与碰撞，符合题目运动模型铁律 R4）；
-  决策级动作空间（D6）待用户拍板后再包装。
-- 观测空间：格子级离散 Dict —— cell（格序号 y*n+x）、heading（0=N 1=E 2=S 3=W）、
-  identified/delivered（MultiBinary，按状态机名字典序）。这是机器鼠自身状态与
-  交互反馈，不含迷宫结构/状态机位置（R1 信息封闭）；D7 定稿后观测表示 =
-  16 通道全图信念张量，由算法侧账本派生（docs/rl_algorithm_design.md §2），
-  obs 维持占位 Dict，量测与事件经 info 透传（contract_v1.md §4"算法侧组袋"）。
-- 奖励：reward = step_reward（默认 -1.0/步，纯时间惩罚占位）——正式奖励 D8
-  在算法侧包装层实现（-1/步 + 里程碑，事件来源 info["events"]），本数值仅为
-  阶段一自测服务。
-- 终止语义：terminated = 两项派送均达成（TaskComplete）；
+接口约定：
+- 动作空间：Discrete(4) = 低层原语 {F 前进一格, TL 左转, TR 右转, TB 后转}，
+  每个动作恰计 1 step（含旋转与碰撞）。
+- obs：格子级离散 Dict（cell = y*n+x、heading、identified、delivered），只含
+  机器鼠自身状态与交互反馈；量测与事件经 info 透传，完整信念张量由算法侧账本派生。
+- reward：默认 -1.0/步占位值；训练奖励在算法侧包装层按里程碑事件实现。
+- 终止语义：terminated = 两台机器全部送达（TaskComplete）；
   truncated = 达到 max_steps（Timeout）。碰撞只产生事件与 step 计数，不终止。
-  构造参数 curriculum="search"（课程臂 A 阶段 0 专用）改为 terminated =
-  全部 POI（2 机器识别 + 2 终点发现）定位，机器交互机制（拾取/派送）不变。
-- 携带语义（2026-11-20 契约定稿，contract_v1.md §3）：进入状态机所在格且空手
-  且未送达 → Pickup 事件 + carrying 生效（首达即识别+拾取；识别时手持他机仅
-  识别，事后经 Pick option 回取）；进入"已携带且映射"的终点格 → 自动派送
-  （Arrived）。carrying 经 `env.carrying`（展示/评估侧）与 Pickup/Arrived 事件
-  （算法侧合法通道）可见。
-
-**传感器套件（M2.2/M2.3 接通，可选，默认关闭）**：
-- 构造参数 `lidar=LidarSpec(...)`（默认 None = 不接雷达，行为与阶段一验收版
-  完全一致）；开启后每个 step 末尾（机器鼠静止于新格中心，规范位姿）采一帧
-  全扫描，reset 时在出生格采第 0 帧；
-- info 附加键：`ranges`(n,) / `angles`(n,)（机体系）/ `points`(n,2)（世界系
-  点云，与束一一对应，NaN=无回波）——均为雷达量测数据，算法侧合法信息
-  通道（R1 自检通过）；
-- 雷达随机流独立于环境流，但由 reset 种子派生重置：同 reset(seed) 的整个
-  episode 含噪声逐位可复现；
-- 观测空间重构（D7 局部占据栅格进入 obs）属 M2.6 契约冻结事项，本阶段不变。
-
-info 字典（算法侧合法信息，R1 自检通过）：steps / events / identified / delivered
-（+ 接雷达时 ranges / angles / points），
-无任何场景内部字段（迷宫墙线、状态机位置、delivery_map 均不出现在 obs/info 中）。
-`env.scene` 为环境侧/评估侧专用（渲染、验收），算法侧不得读取。
+  curriculum="search" 时 terminated = 全部 POI（2 机器识别 + 2 终点发现）定位。
+- 交互语义：空手进入未送达状态机格 → 自动识别并拾取；携带机器进入映射终点格
+  → 自动派送。
+- 传感器套件（可选，默认关闭）：构造参数 `lidar=LidarSpec(...)` 开启后，每个
+  step 末尾在格中心采一帧全扫描，reset 时在出生格采第 0 帧；info 附加
+  `ranges` / `angles` / `points`（NaN = 无回波）；雷达随机流由 reset 种子派生。
+- info 只包含算法侧合法信息：steps / events / identified / delivered（+ 传感器
+  数据）；`env.scene` 为环境侧/评估侧专用，算法侧不得读取。
 """
 from typing import Dict, List, Optional, Tuple
 
