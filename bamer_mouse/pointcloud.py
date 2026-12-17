@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""点云生成与呈现（M2.3，PLAN.md 阶段二）。
+"""点云生成与呈现（M2.3）。
 
 坐标链：机体系极坐标扫描（lidar.ScanResult）→ 机体系笛卡尔（hit_xy）
        → 世界系点云（齐次变换 to_world：旋转 theta_deg + 平移到位姿）。
@@ -9,7 +9,7 @@ occupancy_grid 只依赖雷达量测（ranges/angles）+ 机器鼠自身位姿�
 格穿越"——不查询墙体（无 wall_query 参数），与真实机器鼠仅凭自身传感数据
 建图的语义一致（R1 信息封闭自洽：任何算法侧拿到的量测都能复算出同一栅格）。
 
-窗口约定（与 docs/d7_samples 方案 B 样例一致，正式窗参随 M2.6 契约冻结定稿）：
+窗口约定（窗口参数见实现）：
 - 世界对齐窗口 (2*half+1)×(2*half+1)，列 0 = x-(half)，行 0 = y+(half)
   （imshow 直绘时上=北）；
 - 取值 0=unknown 量程外 / 1=free 射线可穿 / 2=blocked 回波边界另一侧；

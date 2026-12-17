@@ -49,6 +49,15 @@ def test_stage_plan():
     print("[课程计划] OK：三臂展开与切换语义")
 
 
+def test_channel_keep_default_full17():
+    """2026-12-17 转正：TrainConfig 默认 channel_keep=None（全 17 通道）。"""
+    from algo.trainer import input_channels
+    cfg = TrainConfig()
+    assert cfg.channel_keep is None
+    assert input_channels(cfg) == 17
+    print("[通道默认] OK：channel_keep=None → 17 通道（3 通道须显式 [12,13,16]）")
+
+
 def _read_options_csv(out_dir):
     rows = []
     with open(os.path.join(out_dir, "options.csv"), encoding="utf-8") as f:

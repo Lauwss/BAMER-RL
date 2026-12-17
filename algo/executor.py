@@ -16,7 +16,11 @@ D5 原语（F/TL/TR/TB），BFS 最短路 = 最少原语数 = 最少步数。
       纠正（belief 已从事件更新账本）。
 
 执行器展开的低层动作全部落在 D5 原语 {F, TL, TR, TB} 上（§3.2 约束）；option
-终止条件 = 到达目标格 / 不可达中止 / 环境终止（terminated/truncated）。
+终止条件 = 到达目标格 / 不可达中止 / 环境终止（terminated/truncated）/（门控
+d6_redecide）前沿前提失效中止——Explore 目标的信息前提（目标格仍有未观测
+墙槽）在执行途中被顺路扫描消掉时立即中止交还高层重选，不再 commit-until-done
+走向已死目标。不可达中止在无噪声设定下中途不可触发（规划只走已探明开放边界，
+开放事实不翻转），前提失效才是真正的途中失效信号（2026-11-23 D6 重决策）。
 """
 from collections import deque
 from dataclasses import dataclass, field
@@ -28,7 +32,8 @@ import numpy as np
 
 from bamer_env.maze import DIRS
 
-from .actions import N_EXPLORE, cluster_anchors, frontier_cells, option_target
+from .actions import (N_EXPLORE, cluster_anchors, explore_premise_alive,
+                      frontier_cells, option_target)
 from .belief import HEADINGS, W_UNKNOWN, BeliefState
 
 # 朝向转移：TL/TR/TB 作用在 HEADINGS 下标上（模 4），每个旋转原语计 1 步（R4）
@@ -137,6 +142,8 @@ class OptionResult:
     path: List[Cell] = field(default_factory=list)       # 实际走过的格序列（含起点）
     success: bool = False           # 到达目标格
     aborted: bool = False           # 不可达中止（失败信号交还高层）
+    invalidated: bool = False       # 前沿前提失效中止（D6 重决策：目标信息前提
+                                    # 被顺路扫描消掉 → 途中中止交还高层重选）
     terminated: bool = False        # 环境终止（全任务完成 / 课程终止）
     truncated: bool = False         # 环境截断（超时）
 
@@ -150,9 +157,15 @@ class Executor:
 
     def __init__(self, belief: BeliefState, max_option_steps: int = 512,
                  lazy_replan: bool = True, path_gain_lambda: float = 0.0,
-                 cluster_sweep: bool = False):
+                 redecide: bool = False, cluster_sweep: bool = False):
         self.belief = belief
         self.max_option_steps = int(max_option_steps)
+        # D6 重决策（2026-11-23 失效即重选；默认关 = 逐位不变）：True 时 Explore
+        # 目标的前沿前提（目标格有未观测墙槽，与 legal_mask frontier 语义同源）
+        # 在 option 执行途中被顺路扫描消掉 → 立即中止交还高层重选。O(1)/步
+        # （4 槽位查询），相对 1024 态 BFS 可忽略。零槽位目标（frontier 空回退 /
+        # 宽掩码踩格语义）开始时即无前提，不检测——避免误杀"进格识别"目标。
+        self.redecide = bool(redecide)
         # 按需重规划（2026-11-21 性能等价变换）：账本自上次规划后无变化时，确定性
         # BFS 从当前 (cell,heading) 必然给出缓存路径的剩余后缀 → 直接沿缓存执行，
         # 跳过逐步 BFS。等价性：BFS/运动学均确定性，路径后缀 = 现状重规划结果。
@@ -226,6 +239,8 @@ class Executor:
     def run(self, env, option_idx: int) -> OptionResult:
         """执行一个高层选项：展开为原语序列，每步重规划，直至 option 终止。
 
+        终止：到达目标（success）/ 不可达（aborted）/ 环境终止 / 步数保险丝 /
+        前提失效（invalidated，仅 redecide 门控开启时）——均交还高层。
         前置条件：option_idx 已过合法性掩码（trainer 负责；此处仅防御校验）。
         信念逐步更新（belief.observe），option 结束后由 trainer 登记轨迹账本。
         cluster_sweep=True 且为 Explore 选项（D6.1，2026-11-23）：到达锚点后不
@@ -245,6 +260,13 @@ class Executor:
             result.success = True
             return result
 
+        # D6 重决策（失效即重选）：仅对"option 开始时仍带信息前提"的 Explore
+        # 目标做逐步失效检测（前提 = 掩码 frontier 语义的目标格未观测墙槽）。
+        # 途中前提死亡 → 中止交还高层重选；到达/不可达判定不受影响（到达在
+        # 观测后先判，未被顺路扫描杀死的目标照常走满）。
+        watch = (self.redecide and option_idx < N_EXPLORE
+                 and explore_premise_alive(b, target))
+
         # D6.1 扫簇：锚点簇成员快照（掩码时刻与 run 之间信念不变，锚点必在簇表）
         sweep: Optional[Set[Cell]] = None
         if self.cluster_sweep and option_idx < N_EXPLORE:
@@ -259,6 +281,9 @@ class Executor:
         plan_i = 0
         plan_ledger: Optional[Tuple[np.ndarray, np.ndarray]] = None
         while result.steps < self.max_option_steps:
+            if watch and not explore_premise_alive(b, target):
+                result.invalidated = True   # 前提失效 → 失败信号交还高层（重选）
+                break
             if self.lazy_replan:
                 dirty = (plan is None or plan_i >= len(plan)
                          or not (np.array_equal(plan_ledger[0], b.ledger.sensed_south)

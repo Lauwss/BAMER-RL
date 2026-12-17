@@ -64,16 +64,8 @@ class EvalSummary:
 
 
 # ---------- 全知 BFS 参照 ----------
-def omniscient_reference(scene: Scene) -> Optional[int]:
-    """全知参照：已知全图 + 布点下，任务规则下的最短 (格,朝向) 路径总步数。
-
-    与 env 语义**逐条一致**的强制事件自动机（2026-11-20 规则 A 确认后升级）：
-    状态 = (格, 朝向, carrying, 送达集)；到达机器格且空手且未送达 → 强制拾取
-    （0 额外步）；已携带且映射终点格到达 → 强制送达（0 额外步）；已送达机器
-    不再拾取；单机负载。两条移动边 = 1 个 D5 原语 = 1 步（R4 转向计步）。
-    有效 (carrying, delivered) 组合 8 种 × 1024 = 8192 状态，BFS 精确最优。
-    不可达返回 None（场景校验已保证任务点互达，理论不会发生）。
-    """
+def _omniscient_bfs(scene: Scene, want_path: bool = False):
+    """全知 BFS 核心：返回最优步数（或含轨迹的 dict）；不可达返回 None。"""
     maze = scene.maze
     machines = dict(scene.state_machines)
     dests = dict(scene.destinations)
@@ -96,18 +88,24 @@ def omniscient_reference(scene: Scene) -> Optional[int]:
                     dz, c = 1, 0
         return c, dq, dz
 
-    from collections import deque
     h0 = HEADINGS.index(scene.start_heading)
     c0, dq0, dz0 = settle(scene.start, 0, 0, 0)               # 出生格即机器/终点格的防御
     start = (scene.start[0], scene.start[1], h0, c0, dq0, dz0)
     if dq0 and dz0:
-        return 0
+        if not want_path:
+            return 0
+        return {"steps": 0, "primitives": [],
+                "cells": [[int(scene.start[0]), int(scene.start[1])]]}
     seen = {start}
-    dq_queue = deque([(start, 0)])
-    while dq_queue:
-        (x, y, h, c, dqv, dzv), cost = dq_queue.popleft()
+    prev = {start: None} if want_path else None
+    queue = deque([(start, 0)])
+    goal = None
+    while queue:
+        state, cost = queue.popleft()
+        (x, y, h, c, dqv, dzv) = state
         if dqv and dzv:
-            return cost
+            goal = (state, cost)
+            break
         # F 边：仅当前朝向 d = HEADINGS[h]（转向由独立的旋转边承担，R4 计步）
         d = HEADINGS[h]
         dx, dy = ((0, 1), (1, 0), (0, -1), (-1, 0))[h]
@@ -117,13 +115,130 @@ def omniscient_reference(scene: Scene) -> Optional[int]:
             ns = (nx, ny, h, c2, dq2, dz2)          # 前进不改朝向
             if ns not in seen:
                 seen.add(ns)
-                dq_queue.append((ns, cost + 1))
-        for dh in (-1, +1, +2):                     # TL/TR/TB 原地旋转，各计 1 步
+                if want_path:
+                    prev[ns] = (state, "F")
+                queue.append((ns, cost + 1))
+        for dh, prim in ((-1, "TL"), (1, "TR"), (2, "TB")):   # 原地旋转，各计 1 步
             ns = (x, y, (h + dh) % 4, c, dqv, dzv)
             if ns not in seen:
                 seen.add(ns)
-                dq_queue.append((ns, cost + 1))
-    return None
+                if want_path:
+                    prev[ns] = (state, prim)
+                queue.append((ns, cost + 1))
+    if goal is None:
+        return None
+    state, cost = goal
+    if not want_path:
+        return cost
+    # 回溯状态链 → 原语序列 + 去重后的格序列（旋转步不重复记格）
+    prims = []
+    states = [state]
+    while prev[state] is not None:
+        pstate, prim = prev[state]
+        prims.append(prim)
+        states.append(pstate)
+        state = pstate
+    prims.reverse()
+    states.reverse()
+    cells = []
+    for s in states:
+        cell = [int(s[0]), int(s[1])]
+        if not cells or cells[-1] != cell:
+            cells.append(cell)
+    return {"steps": int(cost), "primitives": prims, "cells": cells}
+
+
+def omniscient_reference(scene: Scene) -> Optional[int]:
+    """全知参照：已知全图 + 布点下，任务规则下的最短 (格,朝向) 路径总步数。
+
+    与 env 语义**逐条一致**的强制事件自动机（2026-11-20 规则 A 确认后升级）：
+    状态 = (格, 朝向, carrying, 送达集)；到达机器格且空手且未送达 → 强制拾取
+    （0 额外步）；已携带且映射终点格到达 → 强制送达（0 额外步）；已送达机器
+    不再拾取；单机负载。两条移动边 = 1 个 D5 原语 = 1 步（R4 转向计步）。
+    有效 (carrying, delivered) 组合 8 种 × 1024 = 8192 状态，BFS 精确最优。
+    不可达返回 None（场景校验已保证任务点互达，理论不会发生）。
+    """
+    return _omniscient_bfs(scene, want_path=False)
+
+
+def omniscient_reference_path(scene: Scene) -> Optional[dict]:
+    """全知参照路径（可视化/演示用）：同 omniscient_reference BFS 状态空间。
+
+    返回 {"steps": 最优步数, "primitives": [...], "cells": [[x,y], ...]}
+    （cells 为去重后的格序列；不可达返回 None）。仅评估侧/展示侧使用。
+    """
+    return _omniscient_bfs(scene, want_path=True)
+
+
+def omniscient_value_table(scene: Scene) -> Dict[Tuple[int, int, int, int, int, int], int]:
+    """全状态最优剩余步数表 V*（训练侧稠密势能 shaping 用；评估侧特权）。
+
+    key = (x, y, h, carrying代码, delivered_quyuan, delivered_zhaojun)；
+    value = 从该状态到全任务完成的最少原语数（不可达状态不出现）。
+    与 omniscient_reference 同一 8192 态强制事件自动机（反向 BFS：枚举全部
+    合法状态与转移，构建逆图后从目标态多源 BFS）。仅训练监督/评估侧使用，
+    绝不进入 act() 策略输入（R1）。
+    """
+    maze = scene.maze
+    machines = dict(scene.state_machines)
+    dests = dict(scene.destinations)
+    n = maze.n
+
+    def settle(cell: Cell, c: int, dq: int, dz: int):
+        for mname, mcell in machines.items():
+            if cell == mcell:
+                if c == 0 and (mname == "quyuan" and not dq or mname == "zhaojun" and not dz):
+                    c = 1 if mname == "quyuan" else 2
+        for mname, dname in DELIVERY_MAP.items():
+            if c == (1 if mname == "quyuan" else 2) and dests.get(dname) == cell:
+                if mname == "quyuan":
+                    dq, c = 1, 0
+                else:
+                    dz, c = 1, 0
+        return c, dq, dz
+
+    combos = [(c, dq, dz) for c in (0, 1, 2) for dq in (0, 1) for dz in (0, 1)
+              if c == 0 or (c == 1 and dq == 0) or (c == 2 and dz == 0)]
+    states = []
+    sid = {}
+    for x in range(n):
+        for y in range(n):
+            for h in range(4):
+                for c, dq, dz in combos:
+                    s = (x, y, h, c, dq, dz)
+                    sid[s] = len(states)
+                    states.append(s)
+    rev = [[] for _ in states]
+    dirs = ((0, 1), (1, 0), (0, -1), (-1, 0))
+    for s in states:
+        i = sid[s]
+        x, y, h, c, dq, dz = s
+        d = HEADINGS[h]
+        dx, dy = dirs[h]
+        nx, ny = x + dx, y + dy
+        if 0 <= nx < n and 0 <= ny < n and not maze.has_wall(x, y, d):
+            c2, dq2, dz2 = settle((nx, ny), c, dq, dz)
+            ns = (nx, ny, h, c2, dq2, dz2)
+            if ns in sid:
+                rev[sid[ns]].append(i)
+        for dh in (-1, 1, 2):
+            ns = (x, y, (h + dh) % 4, c, dq, dz)
+            rev[sid[ns]].append(i)
+    dist: Dict[Tuple[int, int, int, int, int, int], int] = {}
+    queue = deque()
+    for s in states:
+        if s[4] == 1 and s[5] == 1:
+            dist[s] = 0
+            queue.append(sid[s])
+    while queue:
+        v = queue.popleft()
+        dv = dist[states[v]]
+        for u in rev[v]:
+            su = states[u]
+            if su not in dist:
+                dist[su] = dv + 1
+                queue.append(u)
+    return dist
 
 
 # ---------- 套件评估 ----------

@@ -1,4 +1,4 @@
-# ZCode 本地会话计划（工具缓存，不入库）
+# 本地工具缓存
 .zcode/
 
 # Python 运行产物
@@ -6,14 +6,17 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# 训练产物（checkpoint/日志不入库，路径由配置指定）
+# 训练产物（checkpoint/日志）
 algo/runs/
 
-# swanlab 本地缓存（云端模式下为上报记录副本）
+# 实验管理本地缓存
 swanlog/
 
-# 评估/调试产物（逐 seed CSV、失败渲染 PNG、临时脚本；数字摘要入 CHANGELOG/docs）
+# 评估/调试/临时产物
 output/
+
+# 数据 IO 录制产物
+data/episodes/
 
 # 演示回放数据（生成产物，tools/record_demo.py 可重录）
 demo/demo_data.js

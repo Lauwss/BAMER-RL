@@ -1,32 +1,32 @@
 # -*- coding: utf-8 -*-
-"""状态机双向交互协议（M1.1，PLAN.md 阶段一）。
+"""状态机双向交互协议。
 
-题目规则（docs/机器人与人工智能-项目介绍.md §二）：
-- 机器鼠**实时上报自身位置坐标**给状态机；
-- 机器鼠**经过状态机所在位置**时，状态机下发对应人物（屈原/昭君）的古装图片。
+规则：
+- 机器鼠每步实时上报自身位置坐标给状态机；
+- 机器鼠经过状态机所在位置时，状态机下发对应人物（屈原 / 昭君）的古装图片。
 
 事件由 Env 在 step() 中经 `InteractionManager` 产生，通过 info["events"]
-透传给算法侧——这是机器鼠侧的合法信息通道（AGENT.md R1 信息封闭），
+透传给算法侧——这是机器鼠侧的合法信息通道（R1 信息封闭），
 事件载荷只含机器鼠自身位姿与交互反馈，不含迷宫结构/状态机位置。
 
-事件类型（contract_v1.md §3 定稿语义，M2.6 冻结候选）：
-    Reported         机器鼠每步上报自身格坐标（题目规则：实时上报）
+事件类型：
+    Reported         机器鼠每步上报自身格坐标
     ImageFeed        进入状态机所在格，状态机下发人物图像（事件 + 图像资产引用）
-    Pickup           【2026-11-20 新增】进入状态机所在格且空手且未送达 → carrying 生效
-    DestinationFeed  【2026-11-20 新增】进入终点所在格（发现终点；终点位置封闭，须自主发现）
+    Pickup           进入状态机所在格且空手且未送达 → carrying 生效
+    DestinationFeed  进入终点所在格（发现终点；终点位置封闭，须自主发现）
     Arrived          进入"已携带且映射"的终点格 → 派送自动完成（无需显式放下动作）
     Collision        动作指向有墙边界（位置不变，不单方面终止）
     TaskComplete     全部派送达成（terminated，仅转变时一次）
     Timeout          达到 max_steps（truncated）
 
-拾取语义（2026-11-20 用户拍板"显式 Pick + 进终点格自动派送"的 env 层落地）：
-    拾取 = 到达状态机所在格这一事实本身（执行器只产出 D5 原语，env 不感知
+拾取语义：
+    拾取 = 到达状态机所在格这一事实本身（执行器只产出低层原语，env 不感知
     option 意图；决策层的显式 Pick 体现为"以该机已知格为目标到达"）。首达
     即识别 + 拾取同步发生（ImageFeed → Pickup 同一进入事件序列，符合"搜寻
     + 派送步数最优"）；识别时手持他机则仅识别不拾取，事后经 Pick option
     回取——这正是 259 选项中 2 个 Pick 动作的真实语义。已送达机器不再重复
     拾取；单机负载（一次只能背一台）。
-派送语义（2026-11-20 用户拍板）：
+派送语义：
     进入"已携带且映射"的终点格 → 自动派送（Arrived）；未携带（或携带的非
     映射机器）进终点格 = 仅发现该终点（DestinationFeed）。终点位置固定但对
     机器鼠封闭，须自主发现。
@@ -49,17 +49,17 @@ EVENT_COLLISION = "Collision"
 EVENT_TASK_COMPLETE = "TaskComplete"
 EVENT_TIMEOUT = "Timeout"
 
-# 人物图像资产（取自 PPT 素材，与 render.py 同源；缺失时引用为 None）
+# 人物图像资产（与 render.py 同源；缺失时引用为 None）
 MEDIA_DIR = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "docs", "_pptx_media", "ppt", "media"))
+    os.path.dirname(os.path.abspath(__file__)), "..", "assets", "images"))
 IMAGE_ASSETS = {
-    "quyuan": os.path.join(MEDIA_DIR, "image2.jpeg"),
-    "zhaojun": os.path.join(MEDIA_DIR, "image4.jpeg"),
+    "quyuan": os.path.join(MEDIA_DIR, "quyuan.jpeg"),
+    "zhaojun": os.path.join(MEDIA_DIR, "zhaojun.jpeg"),
 }
 # 终点图像资产（DestinationFeed 下发；与 render.py 终点图标同源）
 DESTINATION_ASSETS = {
-    "chuguo": os.path.join(MEDIA_DIR, "image3.jpeg"),
-    "xihan": os.path.join(MEDIA_DIR, "image5.jpeg"),
+    "chuguo": os.path.join(MEDIA_DIR, "chuguo.jpeg"),
+    "xihan": os.path.join(MEDIA_DIR, "xihan.jpeg"),
 }
 PERSON_LABELS = {"quyuan": "屈原", "zhaojun": "昭君"}
 

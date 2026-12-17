@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""场景渲染：按 PPT 图示风格绘制迷宫、状态机、终点与起点。
+"""场景渲染：绘制迷宫、状态机、终点与起点。
 
-图标直接复用 PPT 中提取的原图（docs/_pptx_media/ppt/media/），缺失时退化为
-彩色方块 + 中文标注。用法：
+图标使用 assets/images/ 下的人物与终点图像，缺失时退化为彩色方块 + 中文标注。
+用法：
 
-    python -m bamer_env.render                # 渲染默认场景存到 docs/_scene_default.png
+    python -m bamer_env.render                # 渲染默认场景到 docs/assets/scene_default.png
 """
 import os
 from typing import Optional
@@ -19,14 +19,14 @@ from PIL import Image
 from .scene import Scene, build_scene
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-MEDIA = os.path.join(ROOT, "docs", "_pptx_media", "ppt", "media")
+MEDIA = os.path.join(ROOT, "assets", "images")
 
-# 图标素材（提取自 PPT）
+# 图标素材
 ICONS = {
-    "quyuan": os.path.join(MEDIA, "image2.jpeg"),
-    "zhaojun": os.path.join(MEDIA, "image4.jpeg"),
-    "chuguo": os.path.join(MEDIA, "image3.jpeg"),
-    "xihan": os.path.join(MEDIA, "image5.jpeg"),
+    "quyuan": os.path.join(MEDIA, "quyuan.jpeg"),
+    "zhaojun": os.path.join(MEDIA, "zhaojun.jpeg"),
+    "chuguo": os.path.join(MEDIA, "chuguo.jpeg"),
+    "xihan": os.path.join(MEDIA, "xihan.jpeg"),
 }
 LABELS = {"quyuan": "屈原", "zhaojun": "昭君", "chuguo": "楚国", "xihan": "西汉"}
 FALLBACK_COLORS = {"quyuan": "#2e7dd1", "zhaojun": "#c2489a", "chuguo": "#e68a00", "xihan": "#7a5230"}
@@ -109,4 +109,4 @@ def render_scene(scene: Scene, title: str = "机器鼠迷宫场景", save_path: 
 
 if __name__ == "__main__":
     scene = build_scene()
-    render_scene(scene, save_path=os.path.join(ROOT, "docs", "_scene_default.png"))
+    render_scene(scene, save_path=os.path.join(ROOT, "docs", "assets", "scene_default.png"))

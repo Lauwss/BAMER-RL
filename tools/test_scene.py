@@ -11,10 +11,10 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 
 def test_default_scene():
-    """默认场景 = PPT 图示：官方迷宫 + (2,11)/(11,12) + 楚国(8,8)/西汉(7,7)。"""
+    """默认场景：官方迷宫 + 固定状态机 (7,11)/(2,9) + 固定终点 楚国(8,8)/西汉(7,7)。"""
     scene = build_scene()
     assert scene.maze.n == 16
-    assert scene.state_machines == {"quyuan": (2, 11), "zhaojun": (11, 12)}
+    assert scene.state_machines == {"quyuan": (7, 11), "zhaojun": (2, 9)}
     assert scene.destinations == {"chuguo": (8, 8), "xihan": (7, 7)}
     assert scene.start == (0, 0)
     scene.validate()  # 任务点互相可达（迷宫允许有无关封闭区）
@@ -51,7 +51,7 @@ def test_custom_scene():
     )
     scene.validate()
     fig, _ = render_scene(scene, title="自定义场景（随机迷宫 + 自定义布点）",
-                          save_path=os.path.join(ROOT, "docs", "_scene_custom.png"))
+                          save_path=os.path.join(ROOT, "docs", "assets", "scene_custom.png"))
     import matplotlib.pyplot as plt
     plt.close(fig)
     print("[自定义场景] OK")
@@ -92,7 +92,8 @@ def test_random_maze_stats():
 
 if __name__ == "__main__":
     test_default_scene()
-    fig, _ = render_scene(build_scene(), save_path=os.path.join(ROOT, "docs", "_scene_default.png"))
+    fig, _ = render_scene(build_scene(),
+                          save_path=os.path.join(ROOT, "docs", "assets", "scene_default.png"))
     import matplotlib.pyplot as plt
     plt.close(fig)
     test_custom_scene()

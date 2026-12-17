@@ -1,23 +1,21 @@
 # -*- coding: utf-8 -*-
-"""摄像头与识别挂接（M2.5，PLAN.md 阶段二）。
+"""摄像头与识别挂接。
 
-触发语义（与 M1.1 交互协议一致）：机器鼠进入状态机所在格 → 状态机下发
-ImageFeed 事件（含人物图像资产引用）；离开再进入会重新下发（"经过即反馈"）。
+触发语义：机器鼠进入状态机所在格 → 状态机下发 ImageFeed 事件（含人物图像
+资产引用）；离开再进入会重新下发（"经过即反馈"）。
 
-归属说明（D9 待用户拍板）：图像数据集构建与真实分类模型（深度学习分类）
-训练不在当前范围内。本模块只提供——
+识别模型说明：图像数据集构建与真实分类模型训练不在当前范围内。本模块提供——
     1. Classifier 协议：可插拔识别接口，真实分类器后续实现该协议即可挂接；
     2. GTPassthroughClassifier：GT 直通占位（管线打通/展示用，非识别成绩）；
     3. CameraUnit：ImageFeed 事件 → 取图 → 识别 → Recognition 记录 的挂接流水线。
 
-R1 边界提示（M2.6 契约冻结需用户确认）：当前 ImageFeed 事件载荷同时携带
-machine/label 字段——算法侧若直接读取等于免识别获知人物身份。识别语义上
-算法侧只应消费 image（像素）。CameraUnit 的识别流水线默认只把图像像素交给
-classifier；gt_machine 仅在 evaluate=True 的评估口径（环境侧/汇报）参与
-正确率统计，不进入决策数据流。
+R1 边界：当前 ImageFeed 事件载荷同时携带 machine/label 字段——算法侧若直接
+读取等于免识别获知人物身份；识别语义上算法侧只应消费 image（像素）。
+CameraUnit 默认只把图像像素交给 classifier；gt_machine 仅在 evaluate=True 的
+评估口径参与正确率统计，不进入决策数据流。
 
-分类器输出契约：classify 返回状态机身份标识（"quyuan"/"zhaojun"）——
-即派送判定所需的身份语义；展示用中文标签由事件 payload["label"] 提供。
+分类器输出契约：classify 返回状态机身份标识（"quyuan"/"zhaojun"）；
+展示用中文标签由事件 payload["label"] 提供。
 """
 from dataclasses import dataclass
 from typing import Any, Iterable, List, Optional, Protocol
@@ -38,7 +36,7 @@ class Classifier(Protocol):
 
 
 class GTPassthroughClassifier:
-    """GT 直通占位（D9 待定）：不做真实识别，直接返回事件携带的 GT 身份。
+    """GT 直通占位：不做真实识别，直接返回事件携带的 GT 身份。
 
     仅用于打通"识别 → 派送"管线与展示；其输出不得作为识别能力口径汇报。
     gt_label 缺省时报错——强制调用方显式意识到自己在走 GT 通道。

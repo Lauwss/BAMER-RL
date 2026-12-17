@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Episode 数据 IO（M2.4，PLAN.md 阶段二）。
+"""Episode 数据 IO（M2.4）。
 
 EpisodeRecord 统一格式：
     meta：迷宫哈希、种子、场景配置（起点/布点/终点/派送映射——环境侧事实记录，

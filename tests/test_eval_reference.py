@@ -8,7 +8,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from algo.actions import DELIVERY_MAP
 from algo.belief import HEADINGS
-from algo.eval import omniscient_reference
+from algo.eval import (omniscient_reference, omniscient_reference_path,
+                       omniscient_value_table)
 from bamer_env.scene import build_scene
 from tests.test_executor import wall_grid
 
@@ -93,16 +94,44 @@ def test_reference_captures_forced_pickup_cost():
 
 
 def test_reference_official_maze():
-    """官方 2022 赛图：参照 = 72 步（(格,朝向,强制事件) 全语义最优；
-    旧实现漏转向代价的 50 为错误值，已修复）。"""
+    """官方 2022 赛图（固定状态机布点）：参照 = 68 步
+    （(格,朝向,强制事件) 全语义最优；旧布点 (2,11)/(11,12) 的 72 步已随
+    状态机位置更新；更早漏转向代价的 50 为错误值，已修复）。"""
     scene = build_scene()
     ref = omniscient_reference(scene)
-    assert ref == 72, ref
+    assert ref == 68, ref
     print(f"[官方图] OK：全知参照 = {ref} 步（转向计步 + 强制事件语义）")
+
+
+def test_reference_official_path():
+    """全知最优路径可视化数据：步数=参照 68、原语数=步数、格序列首尾合法。"""
+    scene = build_scene()
+    path = omniscient_reference_path(scene)
+    ref = omniscient_reference(scene)
+    assert path is not None and path["steps"] == ref == 68
+    assert len(path["primitives"]) == path["steps"]
+    assert path["cells"][0] == list(scene.start)
+    assert len(path["cells"]) >= 2 and path["cells"][-1] in (
+        [list(c) for c in scene.state_machines.values()]
+        + [list(c) for c in scene.destinations.values()])
+    print(f"[官方图最优路径] OK：{path['steps']} 步 / {len(path['cells'])} 格")
+
+
+def test_omniscient_value_table():
+    """稠密势能表 V*：起点值 == 全知参照 68 步；目标态值 0；可达态 ≤8192。"""
+    scene = build_scene()
+    table = omniscient_value_table(scene)
+    assert 0 < len(table) <= 8192, len(table)
+    # 起点（朝向 N=0，空手，未送达）
+    assert table[(0, 0, 0, 0, 0, 0)] == omniscient_reference(scene) == 68
+    assert table[(8, 8, 0, 0, 1, 1)] == 0
+    print(f"[势能表] OK：{len(table)} 态，起点 V*={table[(0, 0, 0, 0, 0, 0)]} 步")
 
 
 if __name__ == "__main__":
     test_reference_matches_env_semantics_no_conflict()
     test_reference_captures_forced_pickup_cost()
     test_reference_official_maze()
+    test_reference_official_path()
+    test_omniscient_value_table()
     print("\n全知参照单测全部通过 [PASS]")

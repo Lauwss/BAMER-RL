@@ -4,7 +4,7 @@
 用法示例：
     from bamer_env.scene import build_scene
 
-    # 1) 默认场景（PPT 图示：官方迷宫 + 屈原(2,11) + 昭君(11,12) + 楚国(8,8) + 西汉(7,7)）
+    # 1) 默认场景（固定官方布点：官方迷宫 + 屈原(7,11) + 昭君(2,9) + 楚国(8,8) + 西汉(7,7)）
     scene = build_scene()
 
     # 2) 自定义三个接口
@@ -25,9 +25,9 @@ from .maze import Maze
 
 Cell = Tuple[int, int]
 
-# PPT 图示的默认布点
+# 默认布点（官方固定状态机位置）
 DEFAULT_START: Cell = (0, 0)
-DEFAULT_STATE_MACHINES: Dict[str, Cell] = {"quyuan": (2, 11), "zhaojun": (11, 12)}
+DEFAULT_STATE_MACHINES: Dict[str, Cell] = {"quyuan": (7, 11), "zhaojun": (2, 9)}
 DEFAULT_DESTINATIONS: Dict[str, Cell] = {"chuguo": (8, 8), "xihan": (7, 7)}
 # 识别结果 -> 派送目的地（题目规则）
 DEFAULT_DELIVERY_MAP: Dict[str, str] = {"quyuan": "chuguo", "zhaojun": "xihan"}
@@ -100,7 +100,7 @@ def build_scene(
 
     三大接口：
         maze            迷宫结构：Maze 实例（默认加载 PPT 官方迷宫）
-        state_machines  状态机位置：{名称: (x, y)}，默认按 PPT 图示 (2,11)/(11,12)
+        state_machines  状态机位置：{名称: (x, y)}，默认固定布点 (7,11)/(2,9)
         destinations    目的地终点：{名称: (x, y)}，默认 楚国(8,8)/西汉(7,7)
 
     validate=True 时校验坐标合法性与起点连通性（状态机/终点必须可达）。

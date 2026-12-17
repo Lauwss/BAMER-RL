@@ -1,20 +1,18 @@
 # -*- coding: utf-8 -*-
-"""零参数规则 baseline（2026-11-24 转正登记，与 tools/train.py --eval 同口径）。
+"""零参数规则 baseline（与 tools/train.py --eval 同口径）。
 
-策略 = 只读合法掩码的任务时机规则（无任何参数、无特权信息，R1 合规）：
+策略 = 只读合法掩码的任务时机规则（无参数、无特权信息，R1 合规）：
     Pick(quyuan) → Pick(zhaojun) → Deliver → 唯一 Explore（掩码内首格）。
     探索排序由 legal_mask 的 explore_rule="nearest" 承担（掩码只给一个候选），
     任务时机由本规则承担。评测时合法掩码之外的信息一概不读。
 
-背景（2026-11-24 规则等价对照，见 docs/CHANGELOG.md）：该零参数策略与
-standard_v1 训练策略在 held-out 100 seeds 上逐 seed 全指标相同（success/total/
-search/delivery/options 100/100 零差异），官方图同数（409 步 / 100%）——即
-标准配方的评估行为可由本规则完整复现。本脚本把它落成可复现的正式 baseline
-/ 下界，供后续任何策略改进对照。
+该零参数策略在 held-out 100 seeds 上与 standard_v1 训练策略逐 seed 全指标相同
+（success/total/search/delivery/options 100/100 零差异），官方固定图同为
+412 步 / 100%（搜寻 396 + 派送 16），因此作为可复现的规则 baseline。
 
 参考成绩（--config algo/configs/standard_v1.yaml）：
     held-out 100 seeds：100.00% / 461.7 步（搜寻 432.16 / 派送 29.52 / 98.1 options）
-    官方图：            100% / 409 步（搜寻 370 / 派送 39）
+    官方固定图：       100% / 412 步（搜寻 396 / 派送 16）
 
 用法：
     python tools/eval_rule_baseline.py --config algo/configs/standard_v1.yaml --eval-seeds 100

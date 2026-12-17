@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh">
 <head>
 <meta charset="utf-8">
@@ -99,6 +99,7 @@
           <option value="40">40 步/秒</option>
         </select>
         <label class="gt"><input id="gt-toggle" type="checkbox"> 真实地图对照</label>
+        <label class="gt" id="opt-label"><input id="opt-toggle" type="checkbox" checked> 全图最优路径</label>
       </div>
       <div class="eps" id="ep-list"></div>
       <div class="legend">
@@ -109,6 +110,7 @@
         <span><i style="background:#d97706"></i>终点·西汉</span>
         <span><i style="background:#dbeafe"></i>已探索</span>
         <span><i style="background:transparent;border:1.5px dashed #ef4444"></i>未知真实墙（对照）</span>
+        <span id="opt-legend"><i style="background:transparent;border:1.5px dashed #f97316"></i>全图已知最优路径</span>
       </div>
     </section>
 
@@ -145,9 +147,9 @@
 
   <footer>
     <p><b>任务</b>：机器鼠从未知 16×16 迷宫出生点出发，探索找到 屈原 / 昭君 两台状态机（进入其所在格即识别并自动拾取），送往对应终点 楚国 / 西汉（到达即自动派送）。核心指标：100% 完成下的总步数。</p>
-    <p><b>配方</b>：standard_v1 转正训练配方——3 通道输入 + trunk_width 16（14,501 参数），60k options 两阶段课程（stage0 教任务时机 / stage1 随机图泛化），γ0.999 / lr1e-4；本页数据由 <code>tools/record_demo.py</code> 从转正 checkpoint 贪心评估（ε=0）录制。</p>
-    <p><b>信息封闭（R1）</b>：机器鼠算法侧只能看到自身雷达扫描、位姿与交互事件；左侧画面的墙线是它的感知账本（黑色=墙、浅灰=确认无墙、空白=未知），"真实地图对照"仅供观众参考，不进入算法。</p>
-    <p><b>决策机制</b>：探索目标排序由 frontier + nearest 规则给出唯一候选，Q 网络负责任务时机决策（继续探索 vs 拾取 vs 派送）；"合法候选"数即每个决策点上 Q 的实际选择空间。</p>
+    <p><b>配方</b>：standard_v1 训练配方——全 17 通道输入（墙位/位姿/POI/携带/轨迹/距离场）+ trunk_width 16（16,517 参数），两阶段课程（stage0 教任务时机 / stage1 泛化），γ0.999 / lr0.000153346；本页数据由 <code>tools/record_demo.py</code> 从固定图调参选出的 157 步模型 <code>official_demo_157.pt</code>（全 17 通道 + <code>nearest_top3</code> + 固定布点，步数上限 600，总预算 10K options）贪心评估（ε=0）录制。固定布点：屈原(7,11) / 昭君(2,9)。</p>
+    <p><b>信息封闭（R1）</b>：机器鼠算法侧只能看到自身雷达扫描、位姿与交互事件；左侧画面的墙线是它的感知账本（黑色=墙、浅灰=确认无墙、空白=未知），"真实地图对照"与"全图已知最优路径"（全知参照 68 步，橙色虚线）仅供观众参考，不进入算法。</p>
+    <p><b>决策机制</b>：探索规则 <code>nearest_top3</code> 给出最近 3 个前沿候选，Q 网络在 top3 内排序（并负责任务时机：继续探索 vs 拾取 vs 派送）；"合法候选"数即每个决策点上 Q 的实际选择空间。</p>
   </footer>
 </div>
 
@@ -164,7 +166,7 @@ const SUITES = [
 ];
 
 const state = { suite: "official", ep: 0, step: 0, playing: false, speed: 10, showGT: false,
-                frames: null, gt: null };
+                showOpt: true, frames: null, gt: null };
 const $ = id => document.getElementById(id);
 const ctx = $("maze").getContext("2d");
 
@@ -175,6 +177,13 @@ function buildNorm() {
   const e = ep();
   state.frames = B.normalizeFrames(e.frames, { delta: false });
   state.gt = B.normalizeGt(e.gt);
+  const opt = state.gt && state.gt.optimal;
+  $("opt-label").style.display = opt ? "" : "none";
+  $("opt-legend").style.display = opt ? "" : "none";
+  if (opt) {
+    $("opt-legend").innerHTML = '<i style="background:transparent;border:1.5px dashed #f97316"></i>'
+      + `全图已知最优路径（${opt.steps} 步）`;
+  }
 }
 
 /* ---- 事件索引（每局缓存一次）---- */
@@ -191,7 +200,8 @@ function eventList(epObj) {
 
 /* ---- 绘制（共享模块）---- */
 function draw() {
-  B.drawMaze(ctx, { frames: state.frames, gt: state.gt }, state.step, { showGT: state.showGT });
+  B.drawMaze(ctx, { frames: state.frames, gt: state.gt }, state.step,
+             { showGT: state.showGT, showOpt: state.showOpt });
 }
 
 /* ---- 面板 ---- */
@@ -256,10 +266,12 @@ function renderSummary() {
   html += `<tr class="total"><td colspan="2">汇总</td><td>${ok.length}/${eps.length}</td>`
     + `<td>${avg}（成功均值）</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
   $("sum-table").innerHTML = html;
+  const optSteps = state.gt && state.gt.optimal ? state.gt.optimal.steps : null;
   $("sum-note").textContent =
     state.suite === "official"
-      ? "官方图为固定布点的确定性场景；该成绩与项目登记的零参数规则 baseline（409 步）逐位同数。"
-      : "随机图 = held-out 评估协议同款（braiding 0.8 + 补环 U[25,50] + 随机布点），seed 取协议前 10 个；held-out 全量 100 seeds 参考：100% / 461.7 步。";
+      ? `官方图为固定布点的确定性场景（屈原(7,11) / 昭君(2,9)）；当前演示 = 全 17 通道 nearest_top3 固定场景模型（${eps[0].metrics.steps} 步；零参数规则 baseline 412 步）。`
+        + (optSteps !== null ? ` 全图已知最优路径 ${optSteps} 步（策略差距 ${eps[0].metrics.steps - optSteps} 步）。` : "")
+      : "随机图 = held-out 评估协议同款（braiding 0.8 + 补环 U[25,50] + 随机布点），seed 取协议前 10 个；当前演示 = 固定图 17 通道 nearest_top3 模型（随机图仅作泛化对照）；held-out 全量 100 seeds 参考：100% / 461.7 步。";
 }
 
 /* ---- 套件/局切换 ---- */
@@ -319,6 +331,7 @@ $("btn-play").onclick  = () => setPlay(!state.playing);
 $("slider").oninput    = e => { setPlay(false); goto(+e.target.value); };
 $("speed").onchange    = e => { state.speed = +e.target.value; };
 $("gt-toggle").onchange = e => { state.showGT = e.target.checked; draw(); };
+$("opt-toggle").onchange = e => { state.showOpt = e.target.checked; draw(); };
 document.addEventListener("keydown", ev => {
   if (ev.key === " ") { ev.preventDefault(); setPlay(!state.playing); }
   if (ev.key === "ArrowRight") { setPlay(false); goto(state.step + 1); }
@@ -327,7 +340,7 @@ document.addEventListener("keydown", ev => {
 
 /* ---- 启动 ---- */
 $("head-meta").innerHTML =
-  `standard_v1 转正配方 · 3 通道 + trunk 16（14,501 参数）· 60k options 两阶段课程`
+  `固定官方图 + 固定状态机 · 全 17 通道 · nearest_top3 探索 · trunk 16（16,517 参数）· 600 步上限 · 10K options`
   + ` · checkpoint: ${DATA.checkpoint.split("/").pop()} · 录制于 ${DATA.generated}`
   + ` · <a href="train.html">→ 训练过程回放（每个 episode）</a>`;
 renderTabs(); renderEps(); buildNorm(); renderSummary(); goto(0);

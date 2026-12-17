@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
-"""训练入口：一次实验一个 yaml 配置（PLAN.md 阶段三设施）。
+"""训练 / 评估入口：一次实验对应一个 yaml 配置（algo/configs/*.yaml）。
 
-本地冒烟（分钟级，验证管线通）：
-    python tools/train.py --config algo/configs/smoke.yaml
-
-服务器正式训练（三臂消融，BAMER 环境）：
-    python tools/train.py --config algo/configs/armA_search_pretrain.yaml
-    python tools/train.py --config algo/configs/armB_entropy_pretrain.yaml
-    python tools/train.py --config algo/configs/armC_baseline.yaml
-    # 断点恢复：python tools/train.py --config ... --resume algo/runs/<exp>/checkpoint_stage1_final.pt
-    # 训后评估：python tools/train.py --config algo/configs/smoke.yaml \
-    #              --eval algo/runs/smoke/checkpoint_full_final.pt --eval-seeds 8
+常用命令：
+    python tools/train.py --config algo/configs/smoke.yaml          # 冒烟
+    python tools/train.py --config algo/configs/standard_v1.yaml    # 随机图标准配方
+    python tools/train.py --config algo/configs/official_fixed.yaml # 固定官方图主模型
+    python tools/train.py --config algo/configs/official_fixed_record.yaml  # 带录制（训练可视化）
+    # 断点恢复：
+    python tools/train.py --config <cfg> --resume algo/runs/<exp>/checkpoint_stage1_final.pt
+    # 评估：
+    python tools/train.py --config <cfg> --eval <checkpoint.pt> --eval-seeds 10
 
 复现性：同 seed 两次训练曲线一致（CPU 严格；GPU 允许非严格误差，需声明）。
 """
@@ -80,7 +79,7 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range, scan_memo=cfg.scan_memo,
                          use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
     executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan,
-                        cluster_sweep=cfg.cluster_sweep)
+                        redecide=cfg.d6_redecide, cluster_sweep=cfg.cluster_sweep)
     summary = evaluate(agent, build_env_factory(cfg), seeds, belief, executor, suite="held-out",
                        frontier_only=cfg.frontier_mask,
                        fallback_unvisited=cfg.fallback_unvisited,
