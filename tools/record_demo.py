@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """演示录制（2026-11-24）：官方固定图主模型 checkpoint 逐步回放数据 → demo/demo_data.js。
 
 两套件：
@@ -18,7 +18,7 @@ env.step 后才 b.observe），故实现为 pending 帧惰性落账，保证帧�
 
 用法：
     python tools/record_demo.py
-        # 默认：algo/configs/demo.yaml + algo/runs/official_fixed/checkpoint_stage1_final.pt
+        # 默认：algo/configs/demo.yaml + assets/models/official_demo_157.pt
         # 生成 demo/demo_data.js（官方固定图 + 随机图 ×10 套件）
 """
 import argparse
@@ -249,7 +249,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="演示回放数据录制（17 通道 nearest_top3 固定场景 checkpoint）")
     ap.add_argument("--config", default="algo/configs/demo.yaml")
     ap.add_argument("--checkpoint",
-                    default="algo/runs/official_fixed/checkpoint_stage1_final.pt")
+                    default="assets/models/official_demo_157.pt")
     ap.add_argument("--random-seeds", type=int, default=10, help="随机图套件 seed 数")
     ap.add_argument("--out", default="demo/demo_data.js")
     args = ap.parse_args()

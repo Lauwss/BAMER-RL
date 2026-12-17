@@ -10,7 +10,7 @@ python -m http.server 8000 --directory demo
 ## 页面
 
 - `index.html` — 策略评估演示（全 17 通道 `nearest_top3` 固定场景模型）
-  - ① 固定官方图：固定布点 屈原(7,11) / 昭君(2,9) / 楚国(8,8) / 西汉(7,7)，确定性轨迹 **230 步**；橙色虚线叠加全图已知最优路径 68 步对照
+  - ① 固定官方图：固定布点 屈原(7,11) / 昭君(2,9) / 楚国(8,8) / 西汉(7,7)，确定性轨迹 **157 步**；橙色虚线叠加全图已知最优路径 68 步对照
   - ② 随机地图 ×10：held-out 协议同款随机图，固定图模型泛化对照
 - `train.html` — 训练过程回放
   - 总览曲线默认显示贪心 mini-eval（ε=0）的平均步数与成功率；可切换训练集步数/奖励/滚动成功率/ε/td_loss
@@ -31,4 +31,4 @@ python tools/export_train_demo.py --run algo/runs/official_fixed_record
 ```
 
 `record_demo.py` 默认读取 `algo/configs/demo.yaml` 与
-`algo/runs/official_fixed/checkpoint_stage1_final.pt`。
+`assets/models/official_demo_157.pt`。该模型根据固定图调参评估选出，随机图结果仅作泛化对照。

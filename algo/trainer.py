@@ -413,6 +413,7 @@ class Trainer:
         self._mini_eval_seeds = [int(s) for s in np.random.default_rng(
             int(cfg.seed) + 555).integers(0, 2 ** 31 - 1, int(cfg.eval_mini_seeds))]
         self._last_eval_at = 0
+        self.eval_callback = None  # 可选：接收 (options, EvalSummary)，供外部调参器使用
         # 训练簿记
         self.episodes_done = 0
         self.stage_options_done = 0
@@ -782,6 +783,9 @@ class Trainer:
               f"steps={summary.mean_total_steps if summary.mean_total_steps is not None else '-'}")
         if self._rec is not None:          # 录制开启时 mini-eval 结果落盘（曲线打点）
             self._rec.log_mini_eval(self.agent.options_seen, summary)
+        if self.eval_callback is not None:
+            self.eval_callback(self.agent.options_seen, summary)
+        return summary
 
     # ---------- 产物 ----------
     def _save_checkpoint(self, stage: str, final: bool = False) -> None:

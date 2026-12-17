@@ -1,4 +1,4 @@
-# BAMER-RL
+﻿# BAMER-RL
 
 **BAMER**（**B**elief-based **A**utonomous **M**aze **E**xploration and **R**escue）是一个 16×16 迷宫机器鼠探索与派送任务的强化学习项目：机器鼠在未知迷宫中依靠激光雷达、自身位姿与状态机交互事件，自主探索并识别两台状态机（屈原 / 昭君）及两个终点（楚国 / 西汉），完成拾取与派送，以「搜寻 + 派送」的总步数（转向计步）为优化目标。
 
@@ -171,7 +171,8 @@ pytest -q
 
 | 设置 | 结果 |
 |---|---|
-| 官方固定图 + 全 17 通道 + `nearest_top3`（cap600，10K options） | **100% / 230 步**（搜寻 189 + 派送 41，40 options） |
+| 官方固定图展示模型（调参选出的单次最佳） | **157 步**（搜寻 120 + 派送 37，26 options）；训练 seed 0，约 6069 options |
+| 官方固定图原配置历史结果（cap600，10K options） | 100% / 230 步（搜寻 189 + 派送 41，40 options） |
 | 官方固定图零参数规则 baseline（`nearest`） | 100% / 412 步（搜寻 396 + 派送 16） |
 | 官方固定图全知最短路径（全图已知参照） | 68 步 |
 | 随机图 held-out 100 seeds（`standard_v1.yaml` 60k options） | 100% / 461.7 步 |
@@ -192,3 +193,15 @@ pytest -q
 - 图像识别模块当前使用 GT 直通占位（`Classifier` 接口可替换为真实分类模型）。
 - `demo/demo_data.js` 与 `demo/train_data/` 为生成产物，不纳入版本控制。
 - 训练默认在 CPU/GPU 自动选择；正式规模训练建议使用 CUDA GPU。
+
+### 自动超参数搜索
+
+在 BAMER 环境中安装 `optuna==5.1.0` 后运行：
+
+```powershell
+conda run --no-capture-output -n BAMER python tools/tune.py --config algo/configs/official_fixed.yaml --trials 20
+```
+
+使用 TPE 搜索参数，默认使用训练 seed 0、1、2 和固定评估 seed。阶段 1 评估改善时保存 checkpoint_best_final.pt 及 best_metrics.json；按各 seed 最佳评估分数的均值排名，失败轨迹记为 env_max_steps + 1。完成一个 seed 后可剪枝，先完整运行 5 组。SQLite study 可恢复；--trials 是新增试验数。更改配置或种子须使用新的 --study-name。选择最佳 checkpoint 会产生评估集选择偏差，最终需在独立评估集复核。
+
+搜索范围：`lr` 以对数尺度取 5e-5～2e-4，`stage1_eps_restart` 取 0.01～0.10，`target_sync_options` 从 500、1000、2000 中选择。157 步展示模型来自第 8 组、训练 seed 0：`lr=0.0001533464423375252`、`stage1_eps_restart=0.037415239225603365`、`target_sync_options=1000`，训练预算为 stage0 2500、stage1 7500 options，约 6069 options 时评估达到 157 步。模型位于 `assets/models/official_demo_157.pt`，运行 `python tools/record_demo.py` 生成演示数据后打开 `demo/index.html`。这是针对固定图挑选的单次结果，不代表多 seed 稳定表现或随机地图泛化能力。
