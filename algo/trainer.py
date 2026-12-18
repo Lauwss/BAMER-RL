@@ -1,20 +1,16 @@
 # -*- coding: utf-8 -*-
-"""训练循环 / checkpoint / 种子管理 / 三臂课程（rl_algorithm_design.md §4.5/§6 定稿）。
+"""训练循环 / checkpoint / 种子管理 / 两阶段课程（rl_algorithm_design.md §4.5/§6）。
 
-三臂消融（§6.2 训练课程）：
-    A 搜索预训练（主臂）  阶段 0：−1/步 + 识别 +100 + 终点发现 +100（无送达 +300），
-                          terminated = 4 POI 定位（env curriculum="search"）→ 阶段 1 全任务微调
-    B 熵预训练            阶段 0：−1/步 + 信息增益（未知墙位数，精确计数）→ 阶段 1 全任务微调
-    C 基线（原型）        无阶段 0，从头直接训全任务
+阶段 0 搜索预训练：识别与发现目标；4 个 POI 定位后终止。
+阶段 1 训练完整任务，包括派送。
 
-阶段切换机制（A/B → 阶段 1）：replay buffer 清空（阶段 0 transition 奖励语义失效，
+阶段切换机制：replay buffer 清空（阶段 0 transition 奖励语义失效，
 混用毒化 target）+ target 网重置 + ε 从低值重启（0.05）+ 可选降 lr。
 
 奖励实现（D8，contract_v1.md §6）：-1/步（每个低层动作）+ 里程碑事件（来源
 info["events"]）：首次识别 +100/台（ImageFeed first）+ 终点发现 +100/个
 （DestinationFeed first）+ 送达 +300/台（Arrived）；碰撞/超时无额外惩罚。
-本模块为环境侧特权角色（与 reward 同通道）：奖励簿记消费事件字段、辅助头 GT
-读取 env.scene.maze 墙线——均只作用于训练监督，绝不进入 act() 的策略输入（R1）。
+本模块为环境侧特权角色：奖励簿记消费事件字段，不进入 act() 的策略输入（R1）。
 
 复现性（§6.1）：master seed → 环境种子流（np_random → 迷宫/布点/雷达派生）+
 agent 内部流（ε / replay 采样）+ torch 初始化，全部显式登记。同种子两次训练
@@ -52,18 +48,17 @@ REWARD_FIRST_DELIVER = 300.0
 @dataclass
 class TrainConfig:
     """一次实验一个配置（algo/configs/*.yaml；字段名即 yaml 键）。"""
-    # --- 课程（§6.2 三臂消融） ---
-    arm: str = "C"                    # "A" 搜索预训练 / "B" 熵预训练 / "C" 从头直训
+    # --- 两阶段课程 ---
     # 预算默认（2026-11-24 转正，用户指令"训练量太大"）：batch-2 实证 60k 预算
     # （15k+45k）与 160k 的 held-out 结果逐位同数（461.7/100%）——训练量砍 62.5%
     # 零代价。复现旧预算须显式 stage0_options/stage1_options。
     stage0_options: int = 15_000      # 阶段 0 option 预算（探索指标收敛即停，宁短勿长）
-    stage1_options: int = 45_000      # 阶段 1（或臂 C 全程）option 预算
+    stage1_options: int = 45_000      # 阶段 1 option 预算
     stage1_eps_restart: float = 0.05  # 阶段切换 ε 重启值
     stage1_lr: Optional[float] = None  # 可选：阶段切换降 lr（None = 保持）
     max_episodes_per_stage: int = 100000   # 保险丝
     # --- 环境 ---
-    env_randomize: bool = True        # 阶段 1 主力（防实例记忆 + 辅助头 GT 合法性前提）
+    env_randomize: bool = True        # 阶段 1 主力，防实例记忆
     env_max_steps: int = 1000
     lidar_n_beams: int = 180          # D4 默认；训练可降束提速（登记变更）
     lidar_max_range: float = 2.0
@@ -71,7 +66,7 @@ class TrainConfig:
     # 随机迷宫拓扑（braided 赛图匹配，2026-11-20）：验收图 215 可达格 37 环、
     # 死胡同仅 8 个（环/格 0.172），而生成器死胡同开洞上限只有 ~0.10 环/格，
     # 故 stage1 用 braiding+补环双机制。stage0 低环练死胡同回溯与系统覆盖。
-    # None = 不补环（旧行为）。三臂须同分布，否则探索指标不可对比。
+    # None = 不补环（旧行为）。
     maze_braiding_stage0: float = 0.0
     maze_braiding_stage1: float = 0.8
     maze_loops_stage0: Optional[List[int]] = None   # [lo, hi] 目标环数均匀采样
@@ -122,28 +117,6 @@ class TrainConfig:
     # 总步数 461.7→431.2 / 搜寻 432.2→408.8（100%），cap600 成功率 80%→93%。
     # stage0_rule/stage1_rule（Hybrid 门控）None 时回落本默认。
     explore_rule: Optional[str] = "nearest"
-    # explore_granularity（D6.0，2026-11-23 探索对象点→簇，用户确认立项）：
-    # "point" = 现状（默认，逐位不变）；"cluster" = 前沿池收窄为每 8-连通簇一个
-    # 锚点（簇内 BFS 最近成员），Q 在簇粒度排序 / explore_rule 选最近簇。
-    # 设计与判据见 docs（D6 立项）：点级 RL 排序无增益（ruleB 审计：带宽 p50=1 格、
-    # 有权时 44% 选最近、偏离不挣钱），簇间选择才有长程差异。仅作用于前沿池；
-    # D6.0 执行器语义不变（仍走到锚点格终止），D6.1 才引入扫簇终止条件。
-    explore_granularity: str = "point"
-    # cluster_sweep（D6.1，2026-11-23 扫簇执行语义，用户确认立项；默认关逐位不变）：
-    # True 且 explore_granularity=cluster 时，Explore 选项在执行器层续扫——到达
-    # 锚点后不交还控制权，压向本簇快照中仍在前沿的最近成员，直至簇耗尽/剩余
-    # 成员全不可达/τ 上限/环境终止。攻击点级语义的回头路（ruleA 成功集 repeat
-    # 0.372）。簇内寻路仍是确定性 BFS（排序 RL 三连负，Q 不进执行器）。
-    # 判决指标（预登记）：搜寻 433→<350、repeat 0.372→<0.2、成功率守 100%。
-    cluster_sweep: bool = False
-    # compact_actions（D6 形式化，2026-11-23 用户确认立项；默认 False 逐位不变）：
-    # True = 动作空间 259→4（[Explore(规则指定), Pick×2, Deliver]），网络头 4 出
-    # （池化探索优势，监督集中单槽位——256 逐格优势头在单点规则下 255 位为死单元，
-    # audit 实测）。agent 边界双向翻译，trainer/executor 契约不变；ε-random 分布
-    # 不变（单点规则下合法集一一对应）。要求单点探索规则（合法 Explore 位 >1 时
-    # act 显式报错）。checkpoint 与 259 版互不兼容。默认 259：A/B（compact4 vs
-    # ruleA 同栈）待跑，转正待判据。
-    compact_actions: bool = False
     # channel_keep（剪枝 2026-11-23；2026-11-24 曾转正默认 [12,13,16]；
     # **2026-12-17 用户指令"把 17 通道这个转正"：转正默认 None = 全 17 通道**）：
     # None = 全通道（17ch：墙位/位姿/POI/携带/轨迹/距离场）；非空列表 = 信念张量
@@ -151,10 +124,8 @@ class TrainConfig:
     # 证据：固定官方图 + 固定状态机 + top3 + cap600 + 10K options 对照，全 17 通道
     # 最终 230 步 vs 3 通道 250 步（seed 0，单 seed）。**复现 2026-11-24–2026-12-16
     # 的 3 通道旧行为须显式 `channel_keep: [12,13,16]`**；不含该键的历史配置
-    # 重跑走新默认（fallback_unvisited/explore_rule 转正同模式）。与
-    # compact/cluster 门控正交。
-    # 约束：辅助墙监督依赖输入前 4 通道为墙位（补墙 unknown 掩码），
-    # channel_keep 不保墙位序时须显式关闭辅助头（校验报错）；默认通道索引依赖
+    # 重跑走新默认（fallback_unvisited/explore_rule 转正同模式）。
+    # 默认通道索引依赖
     # dist_channel=True + use_traj=True 的 17 通道布局。
     channel_keep: Optional[List[int]] = None
     # stage0_rule / stage1_rule（2026-11-23 Hybrid 臂，用户确认）：分 stage 探索
@@ -194,10 +165,6 @@ class TrainConfig:
     warmup_options: int = 2000
     learn_every: int = 1              # 批学习间隔：每 N 个 option 学一步（>1 省学习墙钟，
                                       # 经验照常累积；全局计数取模，checkpoint 恢复后节奏不变）
-    # 2026-11-24 转正默认 0.0（辅助墙监督头消融 no_aux：100%/466 步 vs 465 无差，
-    # 整个模块可剪——GT 特权通道随之下线）；复现旧行为须显式 aux_head: true +
-    # lambda_aux: 0.5。
-    lambda_aux: float = 0.0
     grad_clip: float = 10.0
     eps_start: float = 0.10
     eps_end: float = 0.02
@@ -208,11 +175,9 @@ class TrainConfig:
     # 逐位等价（100/100 seeds）+ 官方图同数，自由排序对照无劣势；复现原架构
     # 须显式 trunk_width: 32。
     trunk_width: int = 16
-    aux_head: bool = False            # 2026-11-24 转正关（no_aux 消融 100%/466）
     use_traj: bool = True             # False → 14 通道消融（默认 3 通道栈下轨迹
                                       # 通道被 channel_keep 裁掉，此开关仅影响张量
                                       # 派生布局；保持 True 以锚定 [12,13,16] 索引）
-    use_gru: bool = False             # 本期前馈
     device: Optional[str] = None      # None = 自动
     # --- 实验管理（可选；swanlab 云端/本地，见 algo/monitor.py） ---
     swanlab: bool = False             # True → SwanLabMonitor 上报（未安装自动降级）
@@ -221,33 +186,12 @@ class TrainConfig:
     # --- 训练中周期评估（mini held-out 套件，greedy 不污染训练流） ---
     eval_every_options: int = 0       # 0 = 关闭；>0 → 每 N options 跑一次
     eval_mini_seeds: int = 3          # mini 套件种子数（seed 派生固定，跨实验可比）
-    # --- 势能拉势 shaping（2026-11-21 A/C 探索塌缩修复，默认关 = 冻结契约行为） ---
-    # F = γ^τ·Φ(s') − Φ(s)，Φ = 已知墙槽位比例。与 SMDP γ^τ 折扣一致 → 最优策略
-    # 不变（Ng et al. 1999 / Grzes 2017 多步动作形式），只加速学习；A/C 塌缩分析
-    # 见 git 历史。转正需用户确认（契约 D8 语义扩展）。
-    shape_potential: bool = False
-    shape_scale: float = 2000.0       # Φ∈[0,1] 全程拉势总量上限；2000 ≈ 2× 臂 B 每 bit 量级
-    # --- 任务势能 shaping（2026-12-17 固定图快速收敛实验；默认关逐位不变） ---
-    # Φ(s) = −V*(s)（全知最优剩余步数表，omniscient_value_table，评估侧特权仅用于
-    # 训练 reward，绝不进入 act() 输入）；F = γ^τ Φ(s') − Φ(s)，PBRS 不改变最优策略。
-    # 仅 stage1/full 生效（stage0 搜寻课程目标不同）；要求固定场景：
-    # maze_fixed 非空且 env_randomize=False（同图固定布点，势能表每训练只建一次）。
-    task_shaping: bool = False
-    task_shaping_scale: float = 10.0
-    # --- repeat 惩罚（2026-11-22 L1 降步数，用户选定路线，默认关） ---
-    # 落入已到访格的每个位移步额外 −repeat_penalty（episode 内路径依赖塑形，非势
-    # 函数：有意改变"同目标多路径"的排序偏好）。repeat/move 0.619（frontier 期占
-    # 移动 82%）是步数大头；此前 repeat 干预 null 的机制前提（blindspot 主导上限）
-    # 已被 fallback_unvisited 修复解除。默认 0 = 逐位不变。
-    repeat_penalty: float = 0.0
     # --- 送达奖励尺度（2026-11-22 消融，用户拍板 600/1000 双臂）：D8 里程碑
     # "首次送达 +300/台" 的参数化。300 = 归档契约行为逐位不变；600/1000 检验
     # "派送激励"假设——预注册判据 = deliver-fail↓ 且 总步数/超时不升（警惕
     # 提前派送绕路打断扫掠连续性的反噬，见 ceiling 诊断链）。
     reward_delivery: float = 300.0
-    # --- CUDA Graph（纯性能开关，默认关）：act/学习体内核固化，轨迹与 eager
-    # 逐位一致（warmup 无优化器副作用、clip/Adam.step 留在图外）；构建失败
-    # 自动回退 eager。CPU 设备无效。
+    # 历史配置兼容：当前使用 eager，CUDA Graph 暂停使用。
     cuda_graph: bool = False
     # --- 复现与产物 ---
     seed: int = 0
@@ -262,33 +206,18 @@ class TrainConfig:
     record_dir: str = ""              # 空 = <out_dir>/record
 
     def validate(self) -> None:
-        if self.arm not in ("A", "B", "C"):
-            raise ValueError(f"arm 仅支持 A/B/C，得到 {self.arm!r}")
-        if self.use_gru:
-            raise NotImplementedError("use_gru=True 为预留升级路径，本期未实现")
         if self.swanlab_mode not in ("cloud", "local", "offline"):
             raise ValueError(f"swanlab_mode 仅支持 cloud/local/offline，得到 {self.swanlab_mode!r}")
         if self.eval_every_options < 0 or self.eval_mini_seeds < 1:
             raise ValueError("eval_every_options 须 >=0，eval_mini_seeds 须 >=1")
-        if self.shape_potential and self.shape_scale <= 0:
-            raise ValueError(f"shape_potential=True 时 shape_scale 须 >0，得到 {self.shape_scale!r}")
-        if self.task_shaping:
-            if self.maze_fixed is None or self.env_randomize:
-                raise ValueError("task_shaping=True 仅支持固定场景（maze_fixed 非空且 env_randomize=False）")
-            if self.task_shaping_scale <= 0:
-                raise ValueError(f"task_shaping=True 时 task_shaping_scale 须 >0，得到 {self.task_shaping_scale!r}")
         if self.learn_every < 1:
             raise ValueError(f"learn_every 须 >=1，得到 {self.learn_every!r}")
-        if self.repeat_penalty < 0:
-            raise ValueError(f"repeat_penalty 须 >=0，得到 {self.repeat_penalty!r}")
         if self.explore_rule not in (None, "nearest", "nearest_band",
                                      "nearest_top3", "nearest_top5", "unvisited"):
             raise ValueError(f"explore_rule 仅支持 None/'nearest'/'nearest_band'/"
                              f"'nearest_top3'/'nearest_top5'/'unvisited'，得到 {self.explore_rule!r}")
         if not isinstance(self.trunk_width, int) or self.trunk_width < 4:
             raise ValueError(f"trunk_width 须为 >=4 的整数，得到 {self.trunk_width!r}")
-        if self.explore_granularity not in ("point", "cluster"):
-            raise ValueError(f"explore_granularity 仅支持 'point'/'cluster'，得到 {self.explore_granularity!r}")
         if self.channel_keep is not None:
             _total = 14 + 2 * int(self.use_traj) + int(self.dist_channel) + int(self.dir_channel)
             _ks = self.channel_keep
@@ -297,12 +226,6 @@ class TrainConfig:
                     or any(not isinstance(k, int) or not (0 <= k < _total) for k in _ks)):
                 raise ValueError(
                     f"channel_keep 须为 [0,{_total}) 内不重复的非空索引列表，得到 {self.channel_keep!r}")
-            if (self.aux_head and self.lambda_aux > 0
-                    and list(self.channel_keep[:4]) != [0, 1, 2, 3]):
-                raise ValueError(
-                    "channel_keep 开启且使用辅助墙监督时，前 4 个保留通道必须是墙位 "
-                    "[0,1,2,3]（补墙任务的 unknown 掩码从输入前 4 通道推导，"
-                    "agent._learn_body）；否则显式 aux_head: false + lambda_aux: 0")
         for fld in (self.stage0_rule, self.stage1_rule):
             if fld not in (None, "nearest", "nearest_band",
                            "nearest_top3", "nearest_top5", "unvisited"):
@@ -316,6 +239,9 @@ class TrainConfig:
         import yaml
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
+        # 历史配置可能显式记录未实现的 GRU 开关；False 仍表示前馈模型。
+        if data.pop("use_gru", False):
+            raise ValueError("GRU 模式未实现，归档版本不支持 use_gru=true")
         cfg = cls(**data)
         cfg.validate()
         return cfg
@@ -350,23 +276,13 @@ def slice_channels(tensor: np.ndarray, cfg: "TrainConfig") -> np.ndarray:
 
 
 def stage_plan(cfg: TrainConfig) -> List[dict]:
-    """三臂课程展开为阶段序列：[{name, options, env_curriculum, reward}]。"""
-    if cfg.arm == "A":
-        return [
-            {"name": "stage0", "options": cfg.stage0_options,
-             "env_curriculum": "search", "reward": "search"},
-            {"name": "stage1", "options": cfg.stage1_options,
-             "env_curriculum": None, "reward": "full"},
-        ]
-    if cfg.arm == "B":
-        return [
-            {"name": "stage0", "options": cfg.stage0_options,
-             "env_curriculum": None, "reward": "entropy"},
-            {"name": "stage1", "options": cfg.stage1_options,
-             "env_curriculum": None, "reward": "full"},
-        ]
-    return [{"name": "full", "options": cfg.stage1_options,
-             "env_curriculum": None, "reward": "full"}]
+    """Search pretraining followed by full-task training."""
+    return [
+        {"name": "stage0", "options": cfg.stage0_options,
+         "env_curriculum": "search", "reward": "search"},
+        {"name": "stage1", "options": cfg.stage1_options,
+         "env_curriculum": None, "reward": "full"},
+    ]
 
 
 class Trainer:
@@ -382,25 +298,23 @@ class Trainer:
             in_channels=input_channels(cfg),
             gamma=cfg.gamma, lr=cfg.lr,
             batch_size=cfg.batch_size, target_sync_options=cfg.target_sync_options,
-            warmup_options=cfg.warmup_options, lambda_aux=cfg.lambda_aux,
+            warmup_options=cfg.warmup_options,
             grad_clip=cfg.grad_clip, eps_start=cfg.eps_start, eps_end=cfg.eps_end,
             eps_anneal_options=cfg.eps_anneal_options, capacity=cfg.capacity,
-            n=self.n, aux_head=cfg.aux_head, use_gru=cfg.use_gru,
+            n=self.n,
             dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
             dir_channel=cfg.dir_channel,
             device=cfg.device, seed=int(cfg.seed), use_cuda_graph=cfg.cuda_graph,
-            compact=cfg.compact_actions, trunk_width=cfg.trunk_width)
+            trunk_width=cfg.trunk_width)
         self.belief = BeliefState(n=self.n, max_range=cfg.lidar_max_range,
                                   scan_memo=cfg.scan_memo, use_dist=cfg.dist_channel,
                                   use_dir=cfg.dir_channel)
         self.executor = Executor(self.belief, max_option_steps=cfg.env_max_steps,
                                  lazy_replan=cfg.lazy_replan,
-                                 redecide=cfg.d6_redecide,
-                                 cluster_sweep=cfg.cluster_sweep)
+                                 redecide=cfg.d6_redecide)
         self.env: Optional[BamerEnv] = None
         self._rec = None           # 训练过程录制器（record_episodes=False 恒 None）
         self._fixed_maze = None    # maze_fixed 时的共享迷宫实例（懒构建）
-        self._task_value_table = None   # task_shaping=True 时的全知 V* 表（懒构建）
         self.reward_fn: Callable = self._reward_full
         # 当前 stage 生效的探索规则（Hybrid 分 stage 门控；__init__ 给默认，
         # _run_stage 每 stage 重解析——显式传参点全部走这里，见 stage_rule()）
@@ -425,7 +339,7 @@ class Trainer:
 
     # ---------- 环境 ----------
     def _build_env(self, env_curriculum: Optional[str], stage_name: str = "stage1") -> BamerEnv:
-        # 迷宫拓扑按 stage 取参（arm C 的唯一 stage 名为 "full"，归入 stage1 档）；
+        # 迷宫拓扑按 stage 取参；
         # maze_fixed 时两 stage 共用同一张固定实例（课程只剩奖励切换）
         is_stage0 = stage_name == "stage0"
         braiding = self.cfg.maze_braiding_stage0 if is_stage0 else self.cfg.maze_braiding_stage1
@@ -468,41 +382,10 @@ class Trainer:
         return -float(result.steps) + bonus
 
     def _reward_search(self, result, unknown_before: int, unknown_after: int) -> float:
-        """臂 A 阶段 0：全任务前半段（去掉送达里程碑）。"""
+        """阶段 0：全任务前半段（去掉送达里程碑）。"""
         bonus, _ = self._milestones(result.events)
         bonus -= float(self.cfg.reward_delivery) * _count_arrived(result.events)
         return -float(result.steps) + bonus
-
-    def _reward_entropy(self, result, unknown_before: int, unknown_after: int) -> float:
-        """臂 B 阶段 0：信息增益（未知墙位数精确计数，1 bit = 1 分）。"""
-        return -float(result.steps) + float(unknown_before - unknown_after)
-
-    def _task_phi(self) -> Optional[float]:
-        """任务势能 Φ(s) = −V*(s)（信念位姿/携带/送达态查全知值表；缺失 None）。"""
-        table = self._task_value_table
-        if not table:
-            return None
-        b = self.belief
-        ccode = 0 if b.carrying is None else (1 if b.carrying == "quyuan" else 2)
-        key = (b.cell[0], b.cell[1], HEADINGS.index(b.heading), ccode,
-               int("quyuan" in b.machine_delivered), int("zhaojun" in b.machine_delivered))
-        v = table.get(key)
-        return None if v is None else -float(v)
-
-    def _shape_reward(self, base: float, unknown_before: int, unknown_after: int,
-                      steps: int, terminated: bool) -> float:
-        """势能拉势 shaping（Ng et al. 1999；SMDP 多步动作形式 Grzes 2017）。
-
-        F = γ^τ·Φ(s') − Φ(s)，Φ = 已知墙槽位比例（信息势，确定性派生自信念账本，
-        是策略可观测状态的函数）。与 TD target 的 γ^τ 折扣同构 → 最优策略不变，
-        只加速学习。terminated 时 Φ(s')=0（定理严格条件）；truncated 自举继续，
-        保持 Φ(s') 项。逐 episode 遥测和 ΣF = γ^T·Φ(s_T) − Φ(s_0) 有界，不可套利。
-        2026-11-21 A/C 探索塌缩修复（git 历史）；默认关。
-        """
-        total = 2 * self.n * self.n
-        phi_s = (total - unknown_before) / total
-        phi_s2 = 0.0 if terminated else (total - unknown_after) / total
-        return base + (math.pow(self.cfg.gamma, steps) * phi_s2 - phi_s) * self.cfg.shape_scale
 
     # ---------- 主循环 ----------
     def run(self, resume_from: Optional[str] = None) -> Dict[str, object]:
@@ -543,7 +426,7 @@ class Trainer:
         import torch
         ckpt = torch.load(path, weights_only=False)
         saved_cfg = ckpt["cfg"]
-        for key in ("arm", "stage0_options", "stage1_options", "seed", "maze_n", "maze_fixed"):
+        for key in ("stage0_options", "stage1_options", "seed", "maze_n", "maze_fixed"):
             if saved_cfg.get(key) != getattr(self.cfg, key):
                 raise ValueError(f"checkpoint 配置不匹配: {key} "
                                  f"(ckpt={saved_cfg.get(key)}, cfg={getattr(self.cfg, key)})")
@@ -561,8 +444,7 @@ class Trainer:
         self.stage_name = stage["name"]
         self._stage_options_budget = int(stage["options"])
         self.reward_fn = {
-            "full": self._reward_full, "search": self._reward_search,
-            "entropy": self._reward_entropy}[stage["reward"]]
+            "full": self._reward_full, "search": self._reward_search}[stage["reward"]]
         # 分 stage 探索规则（Hybrid 门控）：stage 覆写优先，None 回落 explore_rule。
         # mini eval 走同一解析，保证评估口径与当前 stage 行为一致。
         override = self.cfg.stage0_rule if stage_idx == 0 else self.cfg.stage1_rule
@@ -620,14 +502,6 @@ class Trainer:
         obs, info = self.env.reset(seed=seed)
         self.belief.reset(self.n)
         self.belief.observe(obs, info)
-        if cfg.task_shaping and self._task_value_table is None:
-            from .eval import omniscient_value_table
-            self._task_value_table = omniscient_value_table(self.env.scene)
-        # 辅助头 GT（训练监督专用，环境侧特权通道）：规范形式墙线 0/1
-        maze = self.env.scene.maze
-        gt_south = np.asarray(maze.wall_south, dtype=np.uint8)
-        gt_west = np.asarray(maze.wall_west, dtype=np.uint8)
-
         total_reward = 0.0
         total_steps = 0
         search_steps: Optional[int] = None
@@ -645,8 +519,7 @@ class Trainer:
             s = slice_channels(self.belief.tensor(use_traj=cfg.use_traj), cfg)
             mask = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
                               fallback_unvisited=cfg.fallback_unvisited,
-                              explore_rule=self._rule_now,
-                              explore_granularity=cfg.explore_granularity)
+                              explore_rule=self._rule_now)
             action = self.agent.act(s, mask)
             unknown_before = self.belief.ledger.unknown_count()
             # 本 option 开始前的已访快照：executor 执行期间每步 observe 都会把
@@ -655,8 +528,6 @@ class Trainer:
 
             if self._rec is not None:      # 训练过程录制：决策即录（只读）
                 self._rec.begin_option(action, mask, self.agent)
-            phi0 = (self._task_phi()
-                    if (cfg.task_shaping and self.stage_name != "stage0") else None)
             result = self.executor.run(self.env, action)
             move_steps += max(len(result.path) - 1, 0)
             this_repeat = _repeat_moves(result.path, visited_before)
@@ -668,29 +539,14 @@ class Trainer:
             s2 = slice_channels(self.belief.tensor(use_traj=cfg.use_traj), cfg)
             mask2 = legal_mask(self.belief, frontier_only=cfg.frontier_mask,
                                fallback_unvisited=cfg.fallback_unvisited,
-                               explore_rule=self._rule_now,
-                               explore_granularity=cfg.explore_granularity)
+                               explore_rule=self._rule_now)
             reward = self.reward_fn(result, unknown_before, unknown_after)
-            if cfg.shape_potential:
-                reward = self._shape_reward(reward, unknown_before, unknown_after,
-                                            result.steps, result.terminated)
-            if phi0 is not None:
-                phi1 = self._task_phi()
-                if phi1 is not None:
-                    reward += cfg.task_shaping_scale * (
-                        math.pow(cfg.gamma, result.steps) * phi1 - phi0)
-            # repeat 惩罚（2026-11-22 L1 降步数，用户选定路线）：落入已到访格的每个
-            # 位移步额外 −repeat_penalty。episode 内路径依赖塑形（非势函数）——有意
-            # 改变"同目标多路径"的排序偏好；blindspot 修复后激励前提成立（91% 余量
-            # 可换效率）。默认 0 = 逐位不变。
-            if cfg.repeat_penalty > 0:
-                reward -= cfg.repeat_penalty * this_repeat
 
             if self._rec is not None:      # 训练过程录制：option 收尾（τ/奖励/结果）
                 self._rec.end_option(result, reward)
 
             self.agent.observe(s, action, reward, s2, result.steps,
-                               result.terminated, mask, mask2, gt_south, gt_west)
+                               result.terminated, mask, mask2)
             # learn_every>1 时按全局 option 计数取模跳过学习步（缓冲照常写入）
             stats = (self.agent.maybe_learn()
                      if self.agent.options_seen % cfg.learn_every == 0 else None)
@@ -766,7 +622,7 @@ class Trainer:
                            frontier_only=self.cfg.frontier_mask,
                            fallback_unvisited=self.cfg.fallback_unvisited,
                            explore_rule=self._rule_now,
-                           explore_granularity=self.cfg.explore_granularity,
+
                            channel_keep=self.cfg.channel_keep,
                            use_traj=self.cfg.use_traj)
         self.monitor.log_eval({

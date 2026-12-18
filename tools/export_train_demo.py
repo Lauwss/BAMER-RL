@@ -152,7 +152,7 @@ def main() -> None:
                              ("wall_time_sec", "episodes", "options", "learn_steps", "options_per_sec")})
             else:
                 meta["recipe"] = {k: data.get(k) for k in (
-                    "arm", "stage0_options", "stage1_options", "learn_every", "gamma", "lr",
+                    "stage0_options", "stage1_options", "learn_every", "gamma", "lr",
                     "seed", "env_max_steps", "maze_braiding_stage1", "maze_loops_stage1",
                     "channel_keep", "trunk_width", "eval_every_options")}
     episodes = []

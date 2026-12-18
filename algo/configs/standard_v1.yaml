@@ -1,7 +1,6 @@
 # 标准训练配置：随机迷宫（braided 阶段课程）+ 默认全 17 通道。
 # 预算 60k options（stage0 15000 + stage1 45000）；参考 held-out 100 seeds 100% / 461.7 步。
 # 复现历史 3 通道成绩需显式设置 channel_keep: [12, 13, 16]。
-arm: A
 stage1_eps_restart: 0.05
 
 env_randomize: true

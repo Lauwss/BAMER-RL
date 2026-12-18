@@ -25,7 +25,6 @@ def tiny_cfg(out_dir, seed=0):
     cfg = TrainConfig.from_yaml(SMOKE_YAML)
     cfg.out_dir = out_dir
     cfg.seed = seed
-    cfg.arm = "C"
     cfg.stage1_options = 40
     cfg.warmup_options = 10
     cfg.batch_size = 8
@@ -83,7 +82,7 @@ def test_recording_structure_and_physics(tmp_root="algo/runs/_test_recorder"):
     for ep in eps:
         m = ep["metrics"]
         fr, opts, gt = ep["frames"], ep["options"], ep["gt"]
-        assert ep["stage"] == "full" and ep["idx"] >= 0 and ep["seed"] >= 0
+        assert ep["stage"] == "stage1" and ep["idx"] >= 0 and ep["seed"] >= 0
         assert len(fr) == m["steps"] + 1, f"ep{ep['idx']} 帧数 {len(fr)} != steps+1 {m['steps']+1}"
         assert len(opts) == m["options"], f"ep{ep['idx']} option 标注数 {len(opts)} != {m['options']}"
         assert sum(o["tau"] for o in opts) == m["steps"]

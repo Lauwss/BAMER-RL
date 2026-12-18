@@ -4,6 +4,8 @@
 
 项目包含完整的仿真环境、传感器模型、分层选项式 DQN 算法、训练/评估工具、逐步录制与前端可视化演示。
 
+**项目状态：已结档，进入维护阶段。** 后续以问题修复、依赖兼容和必要的验证为主；历史开发过程可查阅 Git 提交记录。
+
 ---
 
 ## 功能特性
@@ -42,9 +44,10 @@ BAMER-RL/
 │   ├── record_demo.py         # 评估演示录制 → demo/demo_data.js
 │   ├── export_train_demo.py   # 训练过程数据导出 → demo/train_data/
 │   └── test_scene.py          # 场景验收与渲染
-├── tests/                     # 单元/集成测试（20+ 文件，149 项测试）
+├── tests/                     # 单元与集成测试
 ├── demo/                      # 前端演示（index.html / train.html / player.js）
-├── docs/                      # 接口契约、算法设计、变更记录与场景图
+├── recognition/               # 可选 CNN 图像识别器及独立评估演示
+├── docs/                      # 接口契约、算法设计与场景图
 ├── assets/images/             # 状态机/终点图像资源
 ├── environment.yml            # conda 环境定义
 └── requirements.txt           # Python 依赖
@@ -68,6 +71,8 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 ```
 
 无 GPU 也可运行（默认自动选择 `cpu`；CUDA Graph 等 GPU 特性自动跳过/回退）。
+
+归档版本使用两阶段课程：先进行搜索预训练，再进行完整任务训练；这是项目实验中选定的最终训练方法。归档版本移除了其他课程对照、奖励塑形和辅助头；`cuda_graph` 历史配置目前回退为 eager 执行。
 
 ---
 
@@ -110,11 +115,10 @@ python tools/eval_rule_baseline.py --config algo/configs/standard_v1.yaml --offi
 
 ```bash
 # 训练过程可视化数据（带录制训练 → 导出）
-python tools/train.py --config algo/configs/official_fixed_record.yaml
+python tools/train.py --config algo/configs/official_fixed.yaml --record-episodes --out-dir algo/runs/official_fixed_record
 python tools/export_train_demo.py --run algo/runs/official_fixed_record
 
-# 策略评估演示数据（官方固定图 + 随机图 ×10；需先有 official_fixed checkpoint）
-python tools/train.py --config algo/configs/official_fixed.yaml
+# 策略评估演示数据（使用仓库内的展示模型，无需重新训练）
 python tools/record_demo.py
 ```
 
@@ -159,11 +163,10 @@ pytest -q
 |---|---|
 | `algo/configs/standard_v1.yaml` | 随机图标准配方（3 通道历史可显式设 `channel_keep: [12,13,16]` 复现） |
 | `algo/configs/official_fixed.yaml` | 官方固定图主模型（全 17 通道 + `nearest_top3` + cap600 + 10K options） |
-| `algo/configs/official_fixed_record.yaml` | 同上，开启 `record_episodes` 供训练可视化导出 |
 | `algo/configs/demo.yaml` | 演示评估配置（固定官方图 + 随机图套件，全 17 通道 + `nearest_top3`） |
 | `algo/configs/smoke.yaml` | 冒烟测试配置 |
 
-当前默认值：`channel_keep=None`（全 17 通道）、`trunk_width=16`（w16）、`dist_channel=True`、`aux_head=False`、`dilated_backbone=False`、`explore_rule="nearest"`（固定官方图主配置显式使用 `nearest_top3`）。
+当前默认值：`channel_keep=None`（全 17 通道）、`trunk_width=16`（w16）、`dist_channel=True`、`dilated_backbone=False`、`explore_rule="nearest"`（固定官方图主配置显式使用 `nearest_top3`）。
 
 ---
 
@@ -183,14 +186,14 @@ pytest -q
 
 - [docs/contract_v1.md](docs/contract_v1.md) — 环境/传感器/事件/观测/动作/奖励/数据格式接口契约
 - [docs/rl_algorithm_design.md](docs/rl_algorithm_design.md) — RL 算法与信念表示设计
-- [docs/CHANGELOG.md](docs/CHANGELOG.md) — 版本变更记录
+- [recognition/README.md](recognition/README.md) — 可选图像识别器及评估演示
 - 场景图：[docs/assets/scene_default.png](docs/assets/scene_default.png)
 
 ---
 
 ## 说明
 
-- 图像识别模块当前使用 GT 直通占位（`Classifier` 接口可替换为真实分类模型）。
+- 算法流程默认使用 GT 直通占位；`recognition/` 提供可选 CNN 分类器，需显式接入，不能将 GT 直通视为图像识别成绩。
 - `demo/demo_data.js` 与 `demo/train_data/` 为生成产物，不纳入版本控制。
 - 训练默认在 CPU/GPU 自动选择；正式规模训练建议使用 CUDA GPU。
 

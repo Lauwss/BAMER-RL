@@ -26,7 +26,7 @@ python -m http.server 8000 --directory demo
 python tools/record_demo.py
 
 # 训练过程数据（demo/train_data/）
-python tools/train.py --config algo/configs/official_fixed_record.yaml
+python tools/train.py --config algo/configs/official_fixed.yaml --record-episodes --out-dir algo/runs/official_fixed_record
 python tools/export_train_demo.py --run algo/runs/official_fixed_record
 ```
 

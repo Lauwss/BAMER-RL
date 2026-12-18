@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from algo.actions import N_OPTIONS
-from algo.agent import SMDPDQNAgent, gt_directional_walls
+from algo.agent import SMDPDQNAgent
 from algo.replay import ReplayBuffer
 
 N = 16
@@ -37,14 +37,12 @@ def test_replay_roundtrip():
         gt_s, gt_w = rng.integers(0, 2, size=(N, N), dtype=np.uint8), \
             rng.integers(0, 2, size=(N, N), dtype=np.uint8)
         buf.push(s, a=i % N_OPTIONS, r=-float(i), s2=s2, tau=i % 7 + 1,
-                 terminal=(i == 19), mask_b=mask_b, mask_a2=mask_a2,
-                 gt_south=gt_s, gt_west=gt_w)
+                 terminal=(i == 19), mask_b=mask_b, mask_a2=mask_a2)
     assert len(buf) == 8 and buf.pos == 20 % 8
     batch = buf.sample(4, rng)
     assert batch["s"].dtype == np.uint8 and batch["s"].shape == (4, 16, N, N)
     assert batch["a"].dtype == np.int64 and batch["tau"].dtype == np.int64
     assert batch["mask_b"].shape == (4, N_OPTIONS)
-    assert batch["gt_south"].shape == (4, N, N)
     buf.clear()
     assert len(buf) == 0 and buf.sample(1, rng) is None
     print("[经验池] OK：uint8 往返 / 环形覆盖 / clear")
@@ -70,7 +68,7 @@ def test_act_legal_100pct():
 def test_learn_no_nan_and_warmup():
     """warmup 前不学习；学习后损失有限、无 NaN；指标单调项合理。"""
     agent = SMDPDQNAgent(capacity=2000, warmup_options=30, batch_size=8,
-                         lambda_aux=0.5, device="cpu", seed=3)
+                         device="cpu", seed=3)
     rng = np.random.default_rng(4)
     stats_seen = []
     for i in range(60):
@@ -79,8 +77,7 @@ def test_learn_no_nan_and_warmup():
         gt_s = rng.integers(0, 2, size=(N, N), dtype=np.uint8)
         gt_w = rng.integers(0, 2, size=(N, N), dtype=np.uint8)
         agent.observe(s, a=int(np.flatnonzero(mask_b)[0]), r=-3.0, s2=s2, tau=2,
-                      terminal=False, mask_b=mask_b, mask_a2=mask_a2,
-                      gt_south=gt_s, gt_west=gt_w)
+                      terminal=False, mask_b=mask_b, mask_a2=mask_a2)
         stats = agent.maybe_learn()
         assert (stats is None) == (agent.options_seen < 30), \
             f"warmup 边界错误: i={i}, options_seen={agent.options_seen}"
@@ -96,7 +93,7 @@ def test_learn_no_nan_and_warmup():
 def test_gamma_tau_target():
     """SMDP 折扣语义：γ^τ 随 τ 衰减；terminated 不自举（手工构造对拍）。"""
     agent = SMDPDQNAgent(capacity=100, warmup_options=0, batch_size=4,
-                         lambda_aux=0.0, device="cpu", seed=5)
+                         device="cpu", seed=5)
     rng = np.random.default_rng(6)
     # 恒定 Q 场景：把网络权重归零 → Q≡V(0)=0，target 只剩 r 项 → 可手工预测
     with torch.no_grad():
@@ -111,7 +108,7 @@ def test_gamma_tau_target():
         mask_b = rand_mask(rng); mask_a2 = rand_mask(rng)
         gt_s = np.zeros((N, N), dtype=np.uint8); gt_w = np.zeros((N, N), dtype=np.uint8)
         agent.observe(s, int(np.flatnonzero(mask_b)[0]), r, s2, tau, term,
-                      mask_b, mask_a2, gt_s, gt_w)
+                      mask_b, mask_a2)
         rows.append((tau, r, term))
     stats = agent.maybe_learn()
     assert stats is not None
@@ -127,8 +124,7 @@ def test_target_sync_and_stage_switch():
     rng = np.random.default_rng(8)
     for i in range(20):
         agent.observe(rand_tensor(rng), 0, -1.0, rand_tensor(rng), 1, False,
-                      rand_mask(rng), rand_mask(rng),
-                      np.zeros((N, N), dtype=np.uint8), np.zeros((N, N), dtype=np.uint8))
+                      rand_mask(rng), rand_mask(rng))
     assert agent.maybe_sync_target() is True and agent._last_target_sync == 20
     assert agent.maybe_sync_target() is False                 # 未到下一个周期
     n_before = len(agent.buffer)
@@ -144,28 +140,11 @@ def test_target_sync_and_stage_switch():
     print("[同步/切换] OK：target 同步计数 / 阶段切换三件套 / checkpoint 往返")
 
 
-def test_gt_directional_walls():
-    """GT 方向墙值派生：与规范形式墙线的 N/E/S/W 逐位一致（含外边框）。"""
-    rng = np.random.default_rng(9)
-    south = rng.integers(0, 2, size=(2, N, N)).astype(np.uint8)
-    west = rng.integers(0, 2, size=(2, N, N)).astype(np.uint8)
-    out = gt_directional_walls(south, west)                   # (2,4,N,N)
-    for b in range(2):
-        s, w = south[b], west[b]
-        assert np.array_equal(out[b, 0, :, :-1], s[:, 1:])    # N = south[x][y+1]
-        assert (out[b, 0, :, -1] == 1).all()                  # 北外边框
-        assert np.array_equal(out[b, 1, :-1, :], w[1:, :])    # E = west[x+1][y]
-        assert (out[b, 1, -1, :] == 1).all()                  # 东外边框
-        assert np.array_equal(out[b, 2], s)                   # S = south[x][y]
-        assert np.array_equal(out[b, 3], w)                   # W = west[x][y]
-    print("[GT 墙线] OK：4 方向派生与规范形式逐位一致（含边框先验）")
-
-
 def test_dist_channel_agent_and_buffer():
     """17 通道智能体端到端（2026-11-22 距离通道）：act/observe/learn 无 NaN、
     buffer 形状随输入通道参数化；14ch 消融形状失配的潜在 bug 一并覆盖。"""
     agent = SMDPDQNAgent(in_channels=17, capacity=2000, warmup_options=10, batch_size=8,
-                         lambda_aux=0.5, dist_channel=True, device="cpu", seed=11)
+                         dist_channel=True, device="cpu", seed=11)
     assert agent.buffer.s.shape[1:] == (17, N, N)          # buffer 随 in_channels 参数化
     assert agent.buffer.s2.shape[1:] == (17, N, N)
     scale = agent.online._chan_scale.flatten()
@@ -181,8 +160,7 @@ def test_dist_channel_agent_and_buffer():
         assert mask_b[a]
         ok += 1
         agent.observe(s, a=int(np.flatnonzero(mask_b)[0]), r=-2.0, s2=s2, tau=3,
-                      terminal=False, mask_b=mask_b, mask_a2=mask_a2,
-                      gt_south=gt_s, gt_west=gt_w)
+                      terminal=False, mask_b=mask_b, mask_a2=mask_a2)
         stats = agent.maybe_learn()
         if stats is not None:
             assert np.isfinite(stats["td_loss"]) and np.isfinite(stats["total_loss"])
@@ -198,6 +176,5 @@ if __name__ == "__main__":
     test_learn_no_nan_and_warmup()
     test_gamma_tau_target()
     test_target_sync_and_stage_switch()
-    test_gt_directional_walls()
     test_dist_channel_agent_and_buffer()
     print("\n智能体/经验池单测全部通过 [PASS]")

@@ -56,7 +56,7 @@ class SwanLabMonitor(NullMonitor):
         self._sw = swanlab
         if experiment_name is None:
             exp = cfg.out_dir.rstrip("/\\").replace("\\", "/").split("/")[-1]
-            experiment_name = f"{cfg.arm}-{exp}-seed{cfg.seed}"
+            experiment_name = f"{exp}-seed{cfg.seed}"
         swanlab.init(
             project=cfg.swanlab_project,
             experiment_name=experiment_name,

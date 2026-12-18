@@ -246,7 +246,6 @@ def run_eval_episode(agent, env, belief: BeliefState, executor, seed: int,
                      max_steps: int, frontier_only: bool = False,
                      fallback_unvisited: bool = False,
                      explore_rule: Optional[str] = None,
-                     explore_granularity: str = "point",
                      channel_keep: Optional[Sequence[int]] = None,
                      use_traj: bool = True) -> EpisodeMetrics:
     """贪心（ε=0）跑一条完整 episode，只统计不学习。"""
@@ -261,8 +260,7 @@ def run_eval_episode(agent, env, belief: BeliefState, executor, seed: int,
     while True:
         s = belief.tensor(use_traj=use_traj)
         s = s[channel_keep] if channel_keep is not None else s
-        mask = _legal_mask_safe(belief, frontier_only, fallback_unvisited, explore_rule,
-                                explore_granularity)
+        mask = _legal_mask_safe(belief, frontier_only, fallback_unvisited, explore_rule)
         action = agent.act(s, mask, greedy=True)
         result = executor.run(env, action)
         options += 1
@@ -293,13 +291,11 @@ def run_eval_episode(agent, env, belief: BeliefState, executor, seed: int,
 
 def _legal_mask_safe(belief: BeliefState, frontier_only: bool = False,
                      fallback_unvisited: bool = False,
-                     explore_rule: Optional[str] = None,
-                     explore_granularity: str = "point"):
+                     explore_rule: Optional[str] = None):
     from .actions import legal_mask
     return legal_mask(belief, frontier_only=frontier_only,
                       fallback_unvisited=fallback_unvisited,
-                      explore_rule=explore_rule,
-                      explore_granularity=explore_granularity)
+                      explore_rule=explore_rule)
 
 
 def evaluate(agent, env_factory: Callable[[], object], seeds: Sequence[int],
@@ -307,7 +303,6 @@ def evaluate(agent, env_factory: Callable[[], object], seeds: Sequence[int],
              frontier_only: bool = False,
              fallback_unvisited: bool = False,
              explore_rule: Optional[str] = None,
-             explore_granularity: str = "point",
              channel_keep: Optional[Sequence[int]] = None,
              use_traj: bool = True) -> EvalSummary:
     """固定 seed 套件评估（§7.2：held-out 随机套件 / 官方图套件分开报告）。"""
@@ -318,7 +313,7 @@ def evaluate(agent, env_factory: Callable[[], object], seeds: Sequence[int],
                                         env.max_steps, frontier_only=frontier_only,
                                         fallback_unvisited=fallback_unvisited,
                                         explore_rule=explore_rule,
-                                        explore_granularity=explore_granularity,
+
                                         channel_keep=channel_keep,
                                         use_traj=use_traj))
         try:

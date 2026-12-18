@@ -5,7 +5,7 @@
     python tools/train.py --config algo/configs/smoke.yaml          # 冒烟
     python tools/train.py --config algo/configs/standard_v1.yaml    # 随机图标准配方
     python tools/train.py --config algo/configs/official_fixed.yaml # 固定官方图主模型
-    python tools/train.py --config algo/configs/official_fixed_record.yaml  # 带录制（训练可视化）
+    python tools/train.py --config algo/configs/official_fixed.yaml --record-episodes --out-dir algo/runs/official_fixed_record
     # 断点恢复：
     python tools/train.py --config <cfg> --resume algo/runs/<exp>/checkpoint_stage1_final.pt
     # 评估：
@@ -68,10 +68,10 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
     ckpt = torch.load(checkpoint, weights_only=False, map_location="cpu")
     from algo.trainer import input_channels
     agent = SMDPDQNAgent(in_channels=input_channels(cfg),
-                         n=cfg.maze_n, aux_head=cfg.aux_head,
+                         n=cfg.maze_n,
                          dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
                          dir_channel=cfg.dir_channel,
-                         device="cpu", seed=cfg.seed, compact=cfg.compact_actions,
+                         device="cpu", seed=cfg.seed,
                          trunk_width=cfg.trunk_width)
     agent.load_state_dict(ckpt["agent"])
 
@@ -79,12 +79,12 @@ def run_eval(config_path: str, checkpoint: str, n_seeds: int) -> None:
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range, scan_memo=cfg.scan_memo,
                          use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
     executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan,
-                        redecide=cfg.d6_redecide, cluster_sweep=cfg.cluster_sweep)
+                        redecide=cfg.d6_redecide)
     summary = evaluate(agent, build_env_factory(cfg), seeds, belief, executor, suite="held-out",
                        frontier_only=cfg.frontier_mask,
                        fallback_unvisited=cfg.fallback_unvisited,
                        explore_rule=cfg.explore_rule,
-                       explore_granularity=cfg.explore_granularity,
+
                        channel_keep=cfg.channel_keep,
                        use_traj=cfg.use_traj)
 
@@ -130,6 +130,7 @@ def main() -> None:
     ap.add_argument("--eval-seeds", type=int, default=8, help="评估 seed 数")
     ap.add_argument("--record-episodes", action="store_true",
                     help="逐 episode 录制训练轨迹（record/episodes.jsonl，训练过程可视化用）")
+    ap.add_argument("--out-dir", default=None, help="覆盖训练输出目录")
     args = ap.parse_args()
 
     if args.eval:
@@ -141,8 +142,10 @@ def main() -> None:
     cfg = TrainConfig.from_yaml(args.config)
     if args.record_episodes:
         cfg.record_episodes = True
+    if args.out_dir is not None:
+        cfg.out_dir = args.out_dir
     trainer = Trainer(cfg)
-    print(f"[训练开始] arm={cfg.arm} out_dir={cfg.out_dir} seed={cfg.seed} "
+    print(f"[训练开始] out_dir={cfg.out_dir} seed={cfg.seed} "
           f"device={trainer.agent.device}")
     summary = trainer.run(resume_from=args.resume)
     print(f"[训练结束] {summary}")

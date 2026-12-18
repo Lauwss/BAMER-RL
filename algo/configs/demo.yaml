@@ -1,6 +1,5 @@
 # 演示/评估配置：standard_v1 评估口径 + 全 17 通道 + nearest_top3。
 # 供 tools/record_demo.py 使用（官方固定图套件 + 随机图套件）。
-arm: A
 stage1_eps_restart: 0.05
 
 env_randomize: true

@@ -24,7 +24,7 @@ d6_redecide）前沿前提失效中止——Explore 目标的信息前提（目�
 """
 from collections import deque
 from dataclasses import dataclass, field
-from typing import List, Optional, Set, Tuple
+from typing import List, Optional, Tuple
 
 import heapq
 
@@ -32,8 +32,7 @@ import numpy as np
 
 from bamer_env.maze import DIRS
 
-from .actions import (N_EXPLORE, cluster_anchors, explore_premise_alive,
-                      frontier_cells, option_target)
+from .actions import N_EXPLORE, explore_premise_alive, option_target
 from .belief import HEADINGS, W_UNKNOWN, BeliefState
 
 # 朝向转移：TL/TR/TB 作用在 HEADINGS 下标上（模 4），每个旋转原语计 1 步（R4）
@@ -157,7 +156,7 @@ class Executor:
 
     def __init__(self, belief: BeliefState, max_option_steps: int = 512,
                  lazy_replan: bool = True, path_gain_lambda: float = 0.0,
-                 redecide: bool = False, cluster_sweep: bool = False):
+                 redecide: bool = False):
         self.belief = belief
         self.max_option_steps = int(max_option_steps)
         # D6 重决策（2026-11-23 失效即重选；默认关 = 逐位不变）：True 时 Explore
@@ -176,14 +175,6 @@ class Executor:
         # max(0.1, 1 − λ·gain(进入格))，路径顺路收割未扫格。默认 0 = 步数最短路
         # （逐位不变）。gain 为账本纯函数 → lazy_replan 等价性不受影响。
         self.path_gain_lambda = float(path_gain_lambda)
-        # 扫簇语义（D6.1，2026-11-23 探索对象点→簇，用户确认立项；默认关逐位不变）：
-        # 仅对 Explore 选项生效——到达锚点后不交还控制权，继续压向本簇快照中
-        # 仍在前沿的最近成员，直至簇耗尽 / 剩余成员全不可达 / τ 上限 / 环境终止。
-        # 攻击点级语义的回头路（ruleA 成功集 repeat 0.372：吃掉最近前沿后新最近
-        # 前沿常在来路方向，贪心弃坑折返）。簇内寻路仍是确定性 BFS——Q 的排序权
-        # 不进执行器（ruleB/qrank/hybrid 三连负：排序 RL 无增益）。
-        self.cluster_sweep = bool(cluster_sweep)
-
     # ---------- 规划 ----------
     def plan(self, target: Cell) -> Optional[List[str]]:
         """在最新信念图上规划到 target 的原语序列（1024 态搜索）。
@@ -219,23 +210,6 @@ class Executor:
         return g
 
     # ---------- 执行 ----------
-    def _nearest_member(self, members: Set[Cell]) -> Optional[Cell]:
-        """簇内最近可达成员（bfs_path 原语数 argmin，tie 取 (x,y) 字典序）。
-
-        剩余成员全不可达（新墙揭示隔断）→ None：扫簇以正常完成交还（非 abort
-        ——已扫部分算数，不可达部分本就归 "隔离区域"，frontier 几何性质保证）。
-        """
-        b = self.belief
-        best: Optional[Tuple[Tuple[int, Cell], Cell]] = None
-        for c in sorted(members):
-            p = bfs_path(b.n, b.cell, b.heading, c, b.open_boundary)
-            if p is None:
-                continue
-            key = (len(p), c)
-            if best is None or key < best[0]:
-                best = (key, c)
-        return None if best is None else best[1]
-
     def run(self, env, option_idx: int) -> OptionResult:
         """执行一个高层选项：展开为原语序列，每步重规划，直至 option 终止。
 
@@ -243,11 +217,6 @@ class Executor:
         前提失效（invalidated，仅 redecide 门控开启时）——均交还高层。
         前置条件：option_idx 已过合法性掩码（trainer 负责；此处仅防御校验）。
         信念逐步更新（belief.observe），option 结束后由 trainer 登记轨迹账本。
-        cluster_sweep=True 且为 Explore 选项（D6.1，2026-11-23）：到达锚点后不
-        交还控制权，继续压向本簇快照中仍在前沿的最近成员，直至簇耗尽 / 剩余
-        成员全不可达 / τ 上限 / 环境终止——点语义（默认关）保持"到达即交还"
-        逐位不变。攻击点级语义的回头路（吃掉最近前沿后新最近前沿常在来路方向，
-        贪心弃坑折返，ruleA 成功集 repeat 0.372）。
         """
         b = self.belief
         target = option_target(option_idx, b)
@@ -266,15 +235,6 @@ class Executor:
         # 观测后先判，未被顺路扫描杀死的目标照常走满）。
         watch = (self.redecide and option_idx < N_EXPLORE
                  and explore_premise_alive(b, target))
-
-        # D6.1 扫簇：锚点簇成员快照（掩码时刻与 run 之间信念不变，锚点必在簇表）
-        sweep: Optional[Set[Cell]] = None
-        if self.cluster_sweep and option_idx < N_EXPLORE:
-            fron = frontier_cells(b)
-            fron.discard(b.cell)
-            anchors = cluster_anchors(b, fron)
-            if target in anchors:
-                sweep = {c for c in anchors[target] if c != b.cell}
 
         active_target = target
         plan: Optional[List[str]] = None    # 缓存路径（lazy 模式沿后缀执行）
@@ -313,21 +273,7 @@ class Executor:
                 result.path.append(b.cell)
             if b.cell == active_target:
                 result.success = True       # 到达即成功（terminated 标志已先行记录）
-                if sweep is not None:
-                    fron = frontier_cells(b)
-                    sweep = {c for c in sweep if c in fron and c != b.cell}
-                    nxt = self._nearest_member(sweep) if sweep else None
-                else:
-                    nxt = None
-                if nxt is None:
-                    break                   # 点语义到达 / 簇耗尽 / 剩余成员全不可达 → 交还
-                active_target = nxt         # 扫簇续压：换内部目标，强制重规划
-                plan = None
-                plan_i = 0
-                plan_ledger = None
-                if terminated or truncated:  # 环境终止优先于簇续扫
-                    break
-                continue
+                break
             if terminated or truncated:
                 break
         else:

@@ -13,12 +13,11 @@ from algo.trainer import TrainConfig, Trainer, stage_plan
 SMOKE_YAML = os.path.join(os.path.dirname(__file__), "..", "algo", "configs", "smoke.yaml")
 
 
-def tiny_cfg(out_dir, seed=0, arm="C"):
-    """冒烟级配置（压低预算到分钟内）：臂 C 从头直训。"""
+def tiny_cfg(out_dir, seed=0):
+    """冒烟级配置：跳过预训练，检查完整任务阶段。"""
     cfg = TrainConfig.from_yaml(SMOKE_YAML)
     cfg.out_dir = out_dir
     cfg.seed = seed
-    cfg.arm = arm
     cfg.stage1_options = 40          # option 预算（复现测试压到最小可学习规模）
     cfg.warmup_options = 10
     cfg.batch_size = 8
@@ -31,22 +30,12 @@ def tiny_cfg(out_dir, seed=0, arm="C"):
 
 
 def test_stage_plan():
-    """三臂课程展开：A/B 两阶段、C 单阶段；env curriculum 只在臂 A 阶段 0 打开。"""
-    cfg = TrainConfig(arm="A", stage0_options=100, stage1_options=200)
+    """课程依次执行搜索预训练与完整任务阶段。"""
+    cfg = TrainConfig(stage0_options=100, stage1_options=200)
     plan = stage_plan(cfg)
     assert [s["name"] for s in plan] == ["stage0", "stage1"]
     assert plan[0]["env_curriculum"] == "search" and plan[0]["reward"] == "search"
     assert plan[1]["env_curriculum"] is None and plan[1]["reward"] == "full"
-    cfg_b = TrainConfig(arm="B", stage0_options=100, stage1_options=200)
-    assert stage_plan(cfg_b)[0]["reward"] == "entropy"
-    cfg_c = TrainConfig(arm="C")
-    assert [s["name"] for s in stage_plan(cfg_c)] == ["full"]
-    try:
-        TrainConfig(arm="X").validate()
-        raise AssertionError("非法 arm 未报错")
-    except ValueError:
-        pass
-    print("[课程计划] OK：三臂展开与切换语义")
 
 
 def test_channel_keep_default_full17():
@@ -67,7 +56,7 @@ def _read_options_csv(out_dir):
 
 
 def test_end_to_end_smoke(tmp_root="algo/runs/_test_e2e"):
-    """端到端：臂 C 小预算训练 → 产物齐备；option 全部合法索引；损失无 NaN。"""
+    """端到端：小预算训练产物齐备，动作合法且损失有限。"""
     shutil.rmtree(tmp_root, ignore_errors=True)
     cfg = tiny_cfg(tmp_root)
     trainer = Trainer(cfg)
@@ -78,7 +67,7 @@ def test_end_to_end_smoke(tmp_root="algo/runs/_test_e2e"):
     assert summary["learn_steps"] > 0
     assert os.path.exists(os.path.join(tmp_root, "episodes.csv"))
     assert os.path.exists(os.path.join(tmp_root, "config.json"))
-    assert os.path.exists(os.path.join(tmp_root, "checkpoint_full_final.pt"))
+    assert os.path.exists(os.path.join(tmp_root, "checkpoint_stage1_final.pt"))
     rows = _read_options_csv(tmp_root)
     assert len(rows) >= cfg.stage1_options
     assert all(0 <= opt < 259 for opt, _, _ in rows), "选项索引越界"
@@ -117,7 +106,7 @@ def test_eval_suite_and_reference(tmp_root="algo/runs/_test_eval"):
     from algo.executor import Executor
     from tools.train import build_env_factory
 
-    ckpt = torch.load(os.path.join(tmp_root, "checkpoint_full_final.pt"),
+    ckpt = torch.load(os.path.join(tmp_root, "checkpoint_stage1_final.pt"),
                       weights_only=False, map_location="cpu")
     from algo.trainer import input_channels
     agent = SMDPDQNAgent(in_channels=input_channels(cfg), n=cfg.maze_n,
@@ -208,8 +197,7 @@ def test_repeat_moves_unit():
 
 
 def test_cuda_graph_equivalence():
-    """CUDA Graph 开/关同 seed 训练：option 轨迹、episode 核心列、checkpoint
-    参数张量逐位一致（纯性能开关；构建失败自动回退 eager，两路必须同结果）。"""
+    """历史 CUDA Graph 配置回退 eager 后，同 seed 轨迹和参数一致。"""
     import torch
 
     if not torch.cuda.is_available():
@@ -232,7 +220,7 @@ def test_cuda_graph_equivalence():
             rows.append([(r["option"], r["tau"], r["reward"]) for r in csv.DictReader(f)])
     assert rows[0] == rows[1] and len(rows[0]) > 0, "CUDA Graph 开/关 option 轨迹不一致"
     # checkpoint 参数/优化器状态张量逐位一致
-    cks = [torch.load(os.path.join(out, "checkpoint_full_final.pt"),
+    cks = [torch.load(os.path.join(out, "checkpoint_stage1_final.pt"),
                       weights_only=False, map_location="cpu") for out in (root1, root2)]
 
     def walk(a, b, path):
@@ -243,47 +231,7 @@ def test_cuda_graph_equivalence():
             for k in a:
                 walk(a[k], b[k], f"{path}.{k}")
     walk(cks[0]["agent"], cks[1]["agent"], "agent")
-    print("[cuda graph] OK：开/关轨迹与参数逐位一致（含优化器状态）")
-
-
-def test_potential_shaping():
-    """势能拉势 shaping（2026-11-21 A/C 塌缩修复）：公式逐项、终止分支、门控校验、端到端。"""
-    import math
-
-    cfg = tiny_cfg("algo/runs/_test_shape")
-    cfg.shape_potential = True
-    trainer = Trainer(cfg)
-    total = 2 * trainer.n * trainer.n
-    scale, gamma = cfg.shape_scale, cfg.gamma
-    base = -5.0
-    # 信息增益 10 槽、τ=10：F = γ^10·(10/total)·scale − 0（Φ(s)=0）
-    expect = base + math.pow(gamma, 10) * (10 / total) * scale
-    got = trainer._shape_reward(base, total, total - 10, 10, terminated=False)
-    assert abs(got - expect) < 1e-9, f"{got} != {expect}"
-    # 零增益（原地扫描无新信息）：F = Φ·(γ^τ − 1)·scale < 0（轻微时长代价，策略不变性下合法）
-    phi = 10 / total
-    expect0 = base + (math.pow(gamma, 3) * phi - phi) * scale
-    got0 = trainer._shape_reward(base, total - 10, total - 10, 3, terminated=False)
-    assert abs(got0 - expect0) < 1e-9 and got0 < base
-    # terminated：Φ(s')=0 → 正增益被抑制；有 Φ(s) 时为纯负项（定理严格条件）
-    assert trainer._shape_reward(base, total, total - 10, 10, terminated=True) == base
-    expect_t = base - phi * scale
-    got_t = trainer._shape_reward(base, total - 10, total - 10, 3, terminated=True)
-    assert abs(got_t - expect_t) < 1e-9
-    # 校验：开 shaping 但 scale 非法须拒绝；默认关（冻结契约行为）
-    try:
-        TrainConfig(shape_potential=True, shape_scale=0.0).validate()
-        raise AssertionError("shape_scale=0 未报错")
-    except ValueError:
-        pass
-    assert TrainConfig().shape_potential is False
-    # 端到端：开 shaping 训练可跑通且同种子确定性（两次 option 序列一致）
-    summary = trainer.run()
-    assert summary["options"] >= cfg.stage1_options
-    rows = [float(r["reward"]) for r in csv.DictReader(
-        open(os.path.join(cfg.out_dir, "episodes.csv"), encoding="utf-8"))]
-    assert len(rows) > 0 and all(math.isfinite(x) for x in rows)
-    print("[拉势shaping] OK：公式逐项、terminated 分支、门控校验、端到端确定性")
+    print("[cuda graph] OK：历史开关回退 eager 后结果一致（含优化器状态）")
 
 
 def test_rf_fix_smoke(tmp_root="algo/runs/_test_rf_fix"):
@@ -296,7 +244,7 @@ def test_rf_fix_smoke(tmp_root="algo/runs/_test_rf_fix"):
     summary = trainer.run()
     assert summary["options"] >= cfg.stage1_options and summary["learn_steps"] > 0
     import torch
-    ckpt = torch.load(os.path.join(tmp_root, "checkpoint_full_final.pt"),
+    ckpt = torch.load(os.path.join(tmp_root, "checkpoint_stage1_final.pt"),
                       weights_only=False, map_location="cpu")
     assert ckpt["agent"]["online"]["backbone.0.weight"].shape[1] == 17   # 距离通道已进网络
     rows = _read_options_csv(tmp_root)
@@ -318,7 +266,7 @@ def test_dir_channel_smoke(tmp_root="algo/runs/_test_dir_fix"):
     summary = trainer.run()
     assert summary["options"] >= cfg.stage1_options and summary["learn_steps"] > 0
     import torch
-    ckpt = torch.load(os.path.join(tmp_root, "checkpoint_full_final.pt"),
+    ckpt = torch.load(os.path.join(tmp_root, "checkpoint_stage1_final.pt"),
                       weights_only=False, map_location="cpu")
     assert ckpt["agent"]["online"]["backbone.0.weight"].shape[1] == 17   # 对齐通道已进网络
     rows = _read_options_csv(tmp_root)
@@ -335,7 +283,7 @@ def test_reward_delivery_scale():
     from types import SimpleNamespace
 
     def trainer_with(scale):
-        cfg = TrainConfig(arm="C", reward_delivery=scale)
+        cfg = TrainConfig(reward_delivery=scale)
         return Trainer(cfg)
 
     events = [
@@ -352,7 +300,7 @@ def test_reward_delivery_scale():
         result = SimpleNamespace(events=events, steps=10)
         r = t._reward_search(result, 0, 0)
         assert r == -10.0 + 100.0, (scale, r)          # 送达分量被完整扣除
-    assert TrainConfig(arm="C").reward_delivery == 300.0   # 默认 = 归档契约行为
+    assert TrainConfig().reward_delivery == 300.0   # 默认 = 归档契约行为
     print("[送达奖励尺度] OK：300 默认逐位不变 / 600、1000 线性缩放 / search 扣除同步")
 
 
@@ -361,7 +309,6 @@ if __name__ == "__main__":
     test_monitor_null_and_validation()
     test_repeat_moves_unit()
     test_cuda_graph_equivalence()
-    test_potential_shaping()
     test_end_to_end_smoke()
     test_same_seed_reproducibility()
     test_mini_eval_hook_and_csv_schema()

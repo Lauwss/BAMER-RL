@@ -66,7 +66,7 @@ def test_trainer_shares_maze_across_stages():
     from algo.trainer import Trainer
 
     cfg = TrainConfig(
-        arm="A", stage0_options=10, stage1_options=10, max_episodes_per_stage=2,
+        stage0_options=10, stage1_options=10, max_episodes_per_stage=2,
         env_max_steps=100, lidar_n_beams=60, maze_fixed="official",
         warmup_options=5, batch_size=8, target_sync_options=15,
         eval_every_options=0, swanlab=False, device="cpu", smoke=True,

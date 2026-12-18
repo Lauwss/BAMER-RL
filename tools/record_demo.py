@@ -181,8 +181,7 @@ def record_episode(agent, cfg: TrainConfig, seed: int, with_optimal: bool = Fals
     """
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range, scan_memo=cfg.scan_memo,
                          use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
-    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan,
-                        cluster_sweep=cfg.cluster_sweep)
+    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan)
     env = BamerEnv(randomize=cfg.env_randomize, max_steps=cfg.env_max_steps,
                    **_topology_kwargs(cfg),
                    lidar=LidarSpec(n_beams=cfg.lidar_n_beams, max_range=cfg.lidar_max_range,
@@ -205,8 +204,7 @@ def record_episode(agent, cfg: TrainConfig, seed: int, with_optimal: bool = Fals
         s = s[cfg.channel_keep] if cfg.channel_keep is not None else s
         mask = legal_mask(belief, frontier_only=cfg.frontier_mask,
                           fallback_unvisited=cfg.fallback_unvisited,
-                          explore_rule=cfg.explore_rule,
-                          explore_granularity=cfg.explore_granularity)
+                          explore_rule=cfg.explore_rule)
         action = agent.act(s, mask, greedy=True)
         target = option_target(action, belief)
         rec.cur_opt = {
@@ -258,10 +256,10 @@ def main() -> None:
 
     cfg = TrainConfig.from_yaml(args.config)
     ckpt = torch.load(args.checkpoint, weights_only=False, map_location="cpu")
-    agent = SMDPDQNAgent(in_channels=input_channels(cfg), n=cfg.maze_n, aux_head=cfg.aux_head,
+    agent = SMDPDQNAgent(in_channels=input_channels(cfg), n=cfg.maze_n,
                          dist_channel=cfg.dist_channel, dilated=cfg.dilated_backbone,
                          dir_channel=cfg.dir_channel, device="cpu", seed=cfg.seed,
-                         compact=cfg.compact_actions, trunk_width=cfg.trunk_width)
+                         trunk_width=cfg.trunk_width)
     agent.load_state_dict(ckpt["agent"])
     agent.online.eval()
     print(f"[录制] checkpoint={args.checkpoint}（评估 device=cpu，贪心 ε=0）")

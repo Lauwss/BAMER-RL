@@ -4,7 +4,6 @@
 # 参考成绩（seed 0）：100% / 230 步（搜寻 189 + 派送 41，40 options）。
 # 其余沿用 standard_v1 默认训练配方（w16、dist_channel、无辅助头、无膨胀、
 # learn_every=2；eps 开：stage0 0.10→0.02，stage1 固定 0.05）。
-arm: A
 stage1_eps_restart: 0.05
 
 env_randomize: false

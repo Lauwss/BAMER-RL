@@ -298,7 +298,7 @@ class SensingLedger:
         raise ValueError(f"未知方向: {direction!r}")
 
     def unknown_count(self) -> int:
-        """未观测槽位数（臂 B 熵奖励的精确 bit 计数）。"""
+        """未观测槽位数。"""
         return int((self.sensed_south == W_UNKNOWN).sum() + (self.sensed_west == W_UNKNOWN).sum())
 
 
@@ -567,9 +567,3 @@ class BeliefState:
                 tail.append(T[ch_align:ch_align + 1])
             return np.concatenate([T[:BASE_CHANNELS]] + tail, axis=0)
         return T[:BASE_CHANNELS].copy()
-
-    # ---------- 辅助任务 GT 通道（训练监督专用，非决策输入） ----------
-    def unknown_slot_mask(self) -> np.ndarray:
-        """规范槽位未知掩码 (2,n,n) bool：[0]=south [1]=west（辅助 CE 只在 unknown 位置计算）。"""
-        return np.stack([self.ledger.sensed_south == W_UNKNOWN,
-                         self.ledger.sensed_west == W_UNKNOWN])

@@ -5,10 +5,10 @@
     belief    探测账本 + 轨迹账本 + 16 通道信念派生（R1 自洽）
     actions   259 高层选项 + 动态合法性掩码
     executor  (格,朝向) 1024 态 BFS 执行器（每步重规划 + 不可达中止）
-    network   三分支 dueling 网络 + 辅助补墙头（use_gru 预留）
+    network   三分支 dueling 网络
     replay    option 级 uint8 经验池
-    agent     ε-greedy + Double-DQN（γ^τ）+ 辅助任务
-    trainer   训练循环 / checkpoint / 三臂课程（A 搜索预训练 / B 熵预训练 / C 基线）
+    agent     ε-greedy + Double-DQN（γ^τ）
+    trainer   训练循环 / checkpoint / 搜索预训练与完整任务课程
     eval      固定 seed 套件 + 全知 BFS 参照 + 指标
 
 单向依赖：algo → bamer_env / bamer_mouse（环境与传感器层从不反向 import algo）。

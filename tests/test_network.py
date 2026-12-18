@@ -16,7 +16,7 @@ torch.manual_seed(0)
 
 
 def net16():
-    return FCQNet(in_channels=16, aux_head=True)
+    return FCQNet(in_channels=16)
 
 
 def _belief_empty_scene(n=16):
@@ -37,7 +37,6 @@ def test_forward_shapes():
     out = net(x)
     assert out["advantage"].shape == (2, N_OPTIONS)
     assert out["value"].shape == (2, 1)
-    assert out["aux_logits"].shape == (2, 4, 16, 16)
     q = dueling_q(out["advantage"], out["value"], torch.ones(2, N_OPTIONS, dtype=torch.bool))
     q.sum().backward()                                   # 共享主干两路反传结构可微
     assert torch.isfinite(q).all()
@@ -124,29 +123,6 @@ def test_masked_argmax_fuzz():
     print("[模糊测试] OK：200 组随机掩码 argmax 全部合法")
 
 
-def test_aux_head_and_switches():
-    """辅助头形状 + unknown 掩码 BCE 冒烟；use_gru 显式未实现；14 通道消融前向。"""
-    net = net16()
-    x = torch.zeros((2, 16, 16, 16), dtype=torch.uint8)
-    out = net(x)
-    logits = out["aux_logits"]                            # (B,4,16,16)
-    unknown = (x[:, :4] == 0)                             # 输入墙位=0 → 未知槽位
-    gt = torch.zeros((2, 4, 16, 16))
-    gt[:, 2] = 1.0                                        # 手工 GT：南墙全有
-    bce = torch.nn.functional.binary_cross_entropy_with_logits(
-        logits[unknown], gt[unknown], reduction="mean")
-    assert torch.isfinite(bce)
-    try:
-        FCQNet(use_gru=True)
-        raise AssertionError("use_gru=True 未按预期报错")
-    except NotImplementedError:
-        pass
-    net14 = FCQNet(in_channels=14, aux_head=False)
-    out14 = net14(torch.zeros((1, 14, 16, 16), dtype=torch.uint8))
-    assert out14["advantage"].shape == (1, N_OPTIONS) and "aux_logits" not in out14
-    print("[辅助头/开关] OK：BCE 冒烟 / use_gru 预留报错 / 14 通道消融前向")
-
-
 def test_receptive_field_dilated():
     """膨胀主干 RF 行为测试（2026-11-22）：距中心 Chebyshev 5 的输入扰动。
 
@@ -155,9 +131,9 @@ def test_receptive_field_dilated():
     dilation 接线，权重相同。
     """
     torch.manual_seed(3)
-    net_a = FCQNet(in_channels=16, aux_head=False)
+    net_a = FCQNet(in_channels=16)
     torch.manual_seed(3)
-    net_b = FCQNet(in_channels=16, aux_head=False, dilated=True)
+    net_b = FCQNet(in_channels=16, dilated=True)
     x = torch.randint(0, 3, (1, 16, 16, 16), dtype=torch.uint8)
     x2 = x.clone()
     x2[0, 0, 8, 13] = (int(x[0, 0, 8, 13]) + 1) % 3       # 距中心 (8,8) Chebyshev 5
@@ -180,14 +156,14 @@ def test_dist_channel_forward_and_scale():
     旧 x/2.0 在 IEEE 754 下逐元素恒等。
     """
     torch.manual_seed(4)
-    net = FCQNet(in_channels=17, aux_head=True, dist_channel=True)
+    net = FCQNet(in_channels=17, dist_channel=True)
     x = torch.randint(0, 255, (2, 17, 16, 16), dtype=torch.uint8)
     out = net(x)
     assert out["advantage"].shape == (2, N_OPTIONS)
     scale = net._chan_scale
     assert torch.all(scale[:, :16] == 0.5) and scale[0, 16, 0, 0] == 1.0 / 64
     torch.manual_seed(5)
-    net16 = FCQNet(in_channels=16, aux_head=False)
+    net16 = FCQNet(in_channels=16)
     x16 = torch.randint(0, 3, (1, 16, 16, 16), dtype=torch.uint8)
     with torch.no_grad():
         got = net16(x16)["advantage"][:, :256]            # explore 分支前 256 维
@@ -204,14 +180,14 @@ def test_dir_channel_forward_and_scale():
     不变；_chan_scale persistent=False → 旧 checkpoint state_dict 严格兼容。
     """
     torch.manual_seed(6)
-    net = FCQNet(in_channels=17, aux_head=True, dir_channel=True)
+    net = FCQNet(in_channels=17, dir_channel=True)
     x = torch.randint(0, 255, (2, 17, 16, 16), dtype=torch.uint8)
     out = net(x)
     assert out["advantage"].shape == (2, N_OPTIONS)
     scale = net._chan_scale
     assert torch.all(scale[:, :16] == 0.5)
     assert abs(float(scale[0, 16, 0, 0]) - 1.0 / 255) < 1e-6   # align 恒末位
-    net_da = FCQNet(in_channels=18, aux_head=True, dist_channel=True, dir_channel=True)
+    net_da = FCQNet(in_channels=18, dist_channel=True, dir_channel=True)
     assert abs(float(net_da._chan_scale[0, 17, 0, 0]) - 1.0 / 255) < 1e-6
     assert float(net_da._chan_scale[0, 16, 0, 0]) == 1.0 / 64  # dist@−2（布局稳定）
     with torch.no_grad():
@@ -230,9 +206,9 @@ def test_trunk_width():
     """
     import torch
     from algo.network import FCQNet
-    net32 = FCQNet(in_channels=3, aux_head=False, dist_channel=True, dilated=False, trunk_width=32)
-    net16 = FCQNet(in_channels=3, aux_head=False, dist_channel=True, dilated=False, trunk_width=16)
-    net_default = FCQNet(in_channels=3, aux_head=False, dist_channel=True, dilated=False)
+    net32 = FCQNet(in_channels=3, dist_channel=True, dilated=False, trunk_width=32)
+    net16 = FCQNet(in_channels=3, dist_channel=True, dilated=False, trunk_width=16)
+    net_default = FCQNet(in_channels=3, dist_channel=True, dilated=False)
     p32 = sum(p.numel() for p in net32.parameters())
     p16 = sum(p.numel() for p in net16.parameters())
     p_default = sum(p.numel() for p in net_default.parameters())
@@ -250,7 +226,6 @@ if __name__ == "__main__":
     test_dueling_mask_semantics()
     test_scenes_argmax_respects_mask()
     test_masked_argmax_fuzz()
-    test_aux_head_and_switches()
     test_receptive_field_dilated()
     test_dist_channel_forward_and_scale()
     test_dir_channel_forward_and_scale()

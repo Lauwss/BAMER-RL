@@ -89,14 +89,13 @@ def main() -> None:
                                                                            args.eval_seeds)]
     belief = BeliefState(n=cfg.maze_n, max_range=cfg.lidar_max_range, scan_memo=cfg.scan_memo,
                          use_dist=cfg.dist_channel, use_dir=cfg.dir_channel)
-    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan,
-                        cluster_sweep=cfg.cluster_sweep)
+    executor = Executor(belief, max_option_steps=cfg.env_max_steps, lazy_replan=cfg.lazy_replan)
     suite = "official" if args.official else "held-out"
     summary = evaluate(RuleTimingPolicy(), factory, seeds, belief, executor, suite=suite,
                        frontier_only=cfg.frontier_mask,
                        fallback_unvisited=cfg.fallback_unvisited,
                        explore_rule=cfg.explore_rule,
-                       explore_granularity=cfg.explore_granularity,
+
                        channel_keep=cfg.channel_keep,
                        use_traj=cfg.use_traj)
 
