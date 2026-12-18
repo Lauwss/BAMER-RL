@@ -23,3 +23,7 @@ demo/demo_data.js
 
 # 训练过程可视化数据（生成产物，tools/export_train_demo.py 可重导）
 demo/train_data/
+
+# 识别演示：抓取的网络图片池与生成的识别结果（fetch_test_images.py / test_classifier.py 可重生成）
+recognition/pool/
+recognition/results.js

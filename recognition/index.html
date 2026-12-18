@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>屈原 / 昭君 图像识别演示（CNN 特征 + 最近邻）</title>
+<style>
+  :root {
+    --bg: #0f1420; --card: #171d2c; --card2: #1d2436; --line: #2a3248;
+    --text: #e6e9f2; --muted: #8b93a7; --ok: #3ddc97; --bad: #ff6b6b;
+    --qy: #f2b84b; --zj: #6ea8fe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    line-height: 1.6; padding: 32px 20px 64px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 12px; border-left: 4px solid var(--qy); padding-left: 10px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; }
+  .stat .num { font-size: 26px; font-weight: 700; }
+  .stat .lbl { color: var(--muted); font-size: 12px; }
+  .stat .num.ok { color: var(--ok); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  .grid.refs { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+  .cell { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .cell img { width: 100%; display: block; aspect-ratio: 3/4; object-fit: cover; background: #000; }
+  .cell .cap { padding: 6px 8px; font-size: 12px; color: var(--muted); text-align: center; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 99px; margin-left: 4px; }
+  .tag.off { background: #24406b; color: #9dc3ff; }
+  .tag.net { background: #2b3a24; color: #a8d69a; }
+  /* 测试结果卡片 */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .card img { width: 100%; display: block; aspect-ratio: 1/1; object-fit: cover; background: #000; }
+  .card .body { padding: 10px 12px 12px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin: 4px 0; }
+  .badge { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 6px; }
+  .badge.ok { background: rgba(61,220,151,.15); color: var(--ok); }
+  .badge.bad { background: rgba(255,107,107,.15); color: var(--bad); }
+  .bars { margin-top: 8px; }
+  .bar { margin: 3px 0; }
+  .bar .lbl { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .track { height: 6px; background: var(--card2); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+  .fill { height: 100%; border-radius: 3px; }
+  .fill.qy { background: var(--qy); }
+  .fill.zj { background: var(--zj); }
+  .src { font-size: 11px; color: var(--muted); margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src a { color: #7ea7ff; text-decoration: none; }
+  .note { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; font-size: 13px; color: var(--muted); margin-top: 16px; }
+  .pred-win { color: var(--ok); font-weight: 700; }
+  .pred-lose { color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>屈原 / 昭君 图像识别演示</h1>
+  <p class="sub">方法：预训练 <b>ResNet18（ImageNet）</b> 提取 512 维语义特征 → 与参考图库逐一比对（余弦相似度，1-NN 最近邻）。无训练、无标注；多张参考图覆盖"形象变化"。</p>
+
+  <div class="stats" id="stats"></div>
+
+  <h2>① 参考图库（机器人"已知"的照片）</h2>
+  <div class="grid refs" id="refs"></div>
+
+  <h2>② 留出测试图识别结果（机器人"没见过"的图）</h2>
+  <div class="cards" id="cards"></div>
+
+  <div class="note" id="note"></div>
+</div>
+
+<script src="results.js"></script>
+<script>
+(function () {
+  const D = window.RECOG_RESULTS;
+  const LBL = { quyuan: "屈原", zhaojun: "昭君" };
+  if (!D) { document.body.innerHTML = "<p>未找到 results.js，请先运行 <code>python recognition/test_classifier.py</code> 生成。</p>"; return; }
+
+  // 顶部统计
+  const stats = document.getElementById("stats");
+  const acc = D.accuracy != null ? (D.accuracy * 100).toFixed(0) + "%" : "—";
+  stats.innerHTML = `
+    <div class="stat"><div class="num ok">${acc}</div><div class="lbl">总正确率</div></div>
+    <div class="stat"><div class="num">${D.total}</div><div class="lbl">留出测试图</div></div>
+    <div class="stat"><div class="num">${D.n_ref_per_class}</div><div class="lbl">每类参考图数</div></div>
+    <div class="stat"><div class="num">${D.backbone}</div><div class="lbl">特征提取器</div></div>`;
+
+  // 参考图库
+  const refs = document.getElementById("refs");
+  refs.innerHTML = D.references.map(r => `
+    <div class="cell">
+      <img src="${r.img}" alt="${r.label}">
+      <div class="cap">${r.label}<span class="tag ${r.tag === '官方' ? 'off' : 'net'}">${r.tag}</span></div>
+    </div>`).join("");
+
+  // 测试结果卡片
+  const cards = document.getElementById("cards");
+  cards.innerHTML = D.tests.map(t => {
+    const ok = t.correct;
+    const q = t.scores.quyuan, z = t.scores.zhaojun;
+    const predLabel = LBL[t.predicted];
+    return `
+      <div class="card">
+        <img src="${t.img}" alt="${t.label}">
+        <div class="body">
+          <div class="row">
+            <span>期望 <b>${t.label}</b></span>
+            <span class="badge ${ok ? 'ok' : 'bad'}">${ok ? '✓ 正确' : '✗ 误识'}</span>
+          </div>
+          <div class="row"><span>预测</span>
+            <span class="${ok ? 'pred-win' : 'pred-lose'}">${predLabel}</span></div>
+          <div class="bars">
+            <div class="bar"><div class="lbl"><span>屈原</span><span>${q.toFixed(3)}</span></div>
+              <div class="track"><div class="fill qy" style="width:${Math.max(0, Math.min(100, q*100))}%"></div></div></div>
+            <div class="bar"><div class="lbl"><span>昭君</span><span>${z.toFixed(3)}</span></div>
+              <div class="track"><div class="fill zj" style="width:${Math.max(0, Math.min(100, z*100))}%"></div></div></div>
+          </div>
+          <div class="src" title="${t.title}">${t.title}</div>
+        </div>
+      </div>`;
+  }).join("");
+
+  // 说明
+  const note = document.getElementById("note");
+  note.innerHTML = `
+    <b>说明</b>：测试图为网络抓取的留出图片（必应图片搜索，与参考图不重复），每类 ${D.per_class && D.per_class.quyuan ? D.per_class.quyuan.total : ""} 张。
+    结果如实呈现——"形象变化"（换图/光照/姿态/绘画风格）下多数能正确识别；少数误识集中在
+    <b>非人像</b>（雕像、风景、书影）这类连人都看不清的图片上。
+    该方法实现见 <code>recognition/cnn_classifier.py</code>（实现项目已有的 <code>bamer_mouse.camera.Classifier</code> 协议，
+    可与 <code>GTPassthroughClassifier</code> 互换；项目默认仍为 GT 直通，未做任何改动）。
+    生成时间：${D.generated}。`;
+})();
+</script>
+</body>
+</html>
