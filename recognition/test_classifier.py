@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""识别功能测试（新增模块，不改动项目现有文件）。
+"""在网络图片池上评估识别器并生成演示数据。
 
-口径（无泄漏）：
+评估口径：
     - 参考图库（机器人"已知"的照片）：项目官方图 assets/images/{quyuan,zhaojun}.jpeg
       + 每类从网络池取前 N_REF 张（recognition/pool/{类}/01..04.jpg），
-      多张取均值向量作该类原型；
+      默认采用最近邻匹配；
     - 留出测试图（机器人"没见过"的图）：每类剩余 8 张（05..12.jpg），
       以所在目录名作为期望类别，统计识别正确率。
 
@@ -16,7 +16,7 @@
 用法：python recognition/test_classifier.py
 """
 import base64
-import glob
+import hashlib
 import io
 import json
 import os
@@ -28,6 +28,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bamer_mouse.camera import load_image  # noqa: E402  已知接口：读图
+from recognition.cnn_classifier import DEFAULT_REFERENCES  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 POOL_DIR = os.path.join(HERE, "pool")
@@ -52,26 +53,51 @@ def _load_manifest() -> dict:
     return {}
 
 
-def _pool_files(name: str):
-    return sorted(glob.glob(os.path.join(POOL_DIR, name, "*.jpg")))
+def _pool_files(name: str, manifest: dict):
+    # 清单是本次抓取的唯一来源，避免上次抓取的旧文件混入评估。
+    files = []
+    for entry in manifest.get(name, []):
+        path = os.path.realpath(os.path.join(HERE, entry["file"]))
+        if os.path.dirname(path) != os.path.realpath(os.path.join(POOL_DIR, name)):
+            raise ValueError(f"图片路径不在对应类别目录中: {path}")
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        files.append(path)
+    return files
 
 
-def _meta_for(name: str, file: str) -> dict:
+def _meta_for(name: str, file: str, manifest: dict) -> dict:
     fn = os.path.basename(file)
-    manifest = _load_manifest()
-    return next((m for m in manifest.get(name, []) if m.get("file", "").endswith(fn)), {})
+    return next((m for m in manifest.get(name, []) if os.path.basename(m.get("file", "")) == fn), {})
+
+
+def _validate_pool(manifest: dict) -> dict:
+    pools = {name: _pool_files(name, manifest) for name in LABELS}
+    seen = {}
+    for name, paths in pools.items():
+        if len(paths) <= N_REF:
+            raise ValueError(f"{name} 需要至少 {N_REF + 1} 张图片，才能划分参考集和测试集")
+        for path in [DEFAULT_REFERENCES[name], *paths]:
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).digest()
+            if digest in seen:
+                raise ValueError(f"发现完全相同的图片: {seen[digest]} 和 {path}")
+            seen[digest] = path
+    return pools
 
 
 def main():
-    from cnn_classifier import CNNFeatureClassifier, DEFAULT_REFERENCES
+    from recognition.cnn_classifier import CNNFeatureClassifier
 
     t0 = time.time()
 
     # 参考图库 = 项目官方图 + 每类前 N_REF 张网络图
+    manifest = _load_manifest()
+    pools = _validate_pool(manifest)
     references = {}
     for name in ("quyuan", "zhaojun"):
         refs = [DEFAULT_REFERENCES[name]]
-        pool = _pool_files(name)
+        pool = pools[name]
         refs += pool[:N_REF]
         references[name] = refs
 
@@ -96,7 +122,7 @@ def main():
     correct = 0
     per_class = {"quyuan": [0, 0], "zhaojun": [0, 0]}
     for name in ("quyuan", "zhaojun"):
-        pool = _pool_files(name)
+        pool = pools[name]
         for f in pool[N_REF:]:                        # 前 N_REF 已作参考，余下作测试
             img = load_image(f)
             scores = clf.classify_scores(img)
@@ -105,7 +131,7 @@ def main():
             per_class[name][0] += 1
             per_class[name][1] += int(ok)
             correct += int(ok)
-            meta = _meta_for(name, f)
+            meta = _meta_for(name, f, manifest)
             tests_out.append({
                 "expected": name, "label": LABELS[name],
                 "file": os.path.relpath(f, HERE).replace("\\", "/"),
@@ -142,7 +168,7 @@ def main():
     out = os.path.join(HERE, "results.js")
     with open(out, "w", encoding="utf-8") as f:
         f.write("window.RECOG_RESULTS = ")
-        f.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        f.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c"))
         f.write(";\n")
     print(f"\n[完成] 已写 {os.path.relpath(out)}（{os.path.getsize(out) / 1e6:.2f} MB）")
 

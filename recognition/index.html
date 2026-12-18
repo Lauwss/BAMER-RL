@@ -59,7 +59,7 @@
 <body>
 <div class="wrap">
   <h1>屈原 / 昭君 图像识别演示</h1>
-  <p class="sub">方法：预训练 <b>ResNet18（ImageNet）</b> 提取 512 维语义特征 → 与参考图库逐一比对（余弦相似度，1-NN 最近邻）。无训练、无标注；多张参考图覆盖"形象变化"。</p>
+  <p class="sub">方法：预训练 <b>ResNet18（ImageNet）</b> 提取特征，与参考图计算余弦相似度，选择最近邻。</p>
 
   <div class="stats" id="stats"></div>
 
@@ -77,6 +77,7 @@
 (function () {
   const D = window.RECOG_RESULTS;
   const LBL = { quyuan: "屈原", zhaojun: "昭君" };
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
   if (!D) { document.body.innerHTML = "<p>未找到 results.js，请先运行 <code>python recognition/test_classifier.py</code> 生成。</p>"; return; }
 
   // 顶部统计
@@ -118,7 +119,7 @@
             <div class="bar"><div class="lbl"><span>昭君</span><span>${z.toFixed(3)}</span></div>
               <div class="track"><div class="fill zj" style="width:${Math.max(0, Math.min(100, z*100))}%"></div></div></div>
           </div>
-          <div class="src" title="${t.title}">${t.title}</div>
+          <div class="src" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</div>
         </div>
       </div>`;
   }).join("");
@@ -126,9 +127,7 @@
   // 说明
   const note = document.getElementById("note");
   note.innerHTML = `
-    <b>说明</b>：测试图为网络抓取的留出图片（必应图片搜索，与参考图不重复），每类 ${D.per_class && D.per_class.quyuan ? D.per_class.quyuan.total : ""} 张。
-    结果如实呈现——"形象变化"（换图/光照/姿态/绘画风格）下多数能正确识别；少数误识集中在
-    <b>非人像</b>（雕像、风景、书影）这类连人都看不清的图片上。
+    <b>说明</b>：测试图来自网络搜索，按目录名作为标签。仅检查完全相同的文件，无法排除近重复图片或标签错误；结果不代表泛化能力。
     该方法实现见 <code>recognition/cnn_classifier.py</code>（实现项目已有的 <code>bamer_mouse.camera.Classifier</code> 协议，
     可与 <code>GTPassthroughClassifier</code> 互换；项目默认仍为 GT 直通，未做任何改动）。
     生成时间：${D.generated}。`;

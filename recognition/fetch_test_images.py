@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""从网络抓取屈原 / 王昭君的图片池（新增模块，不改动项目现有文件）。
+"""从网络抓取屈原 / 王昭君的图片池。
 
 来源：必应国内站 cn.bing.com 图片搜索（国内可达）。requests 访问会收到 302 跳转
 导致拿不到结果，故搜索与下载统一走 curl（已验证可直接拿到结果页与图片）。
@@ -11,8 +11,7 @@
 输出：recognition/pool/{quyuan,zhaojun}/{序号}.jpg，并写
      recognition/pool/manifest.json（含来源标题/页面，供展示溯源）。
 
-这些图片之后由 test_classifier.py 切分为「补充参考图」（每类前若干张）与
-「留出测试图」（其余），与项目官方参考图共同构成无泄漏的测试口径。
+这些图片由 test_classifier.py 划分为参考图和留出测试图；搜索结果需要人工核查。
 
 用法：python recognition/fetch_test_images.py [--per-class 12]
 """
@@ -23,6 +22,9 @@ import os
 import re
 import subprocess
 import urllib.parse
+import io
+
+from PIL import Image, UnidentifiedImageError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "pool")
@@ -40,7 +42,7 @@ _SIGS = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF8", b"RIFF")
 
 
 def _curl(args, timeout=30):
-    cmd = ["curl", "-s", "--max-time", str(timeout), "-A", UA] + args
+    cmd = ["curl", "-fsSL", "--max-time", str(timeout), "-A", UA] + args
     return subprocess.run(cmd, capture_output=True, timeout=timeout + 10)
 
 
@@ -87,7 +89,14 @@ def _download(url: str, referer: str = "", out_path: str = "") -> bytes:
 
 
 def _looks_like_image(data: bytes) -> bool:
-    return data.startswith(_SIGS) and len(data) > 1024
+    if not data.startswith(_SIGS) or len(data) <= 1024:
+        return False
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.verify()
+        return True
+    except (OSError, ValueError, UnidentifiedImageError):
+        return False
 
 
 def fetch_class(name: str, query: str, per_class: int) -> list:
@@ -106,15 +115,12 @@ def fetch_class(name: str, query: str, per_class: int) -> list:
                 continue
             out_path = os.path.join(OUT_DIR, name, f"{saved + 1:02d}.jpg")
             try:
-                _download(url, referer, out_path)
-                if not os.path.exists(out_path):
-                    continue
-                with open(out_path, "rb") as f:
-                    data = f.read()
+                data = _download(url, referer)
                 if not _looks_like_image(data):
-                    os.remove(out_path)
                     continue
-            except Exception:
+                with open(out_path, "wb") as f:
+                    f.write(data)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
                 continue
             manifest.append({
                 "file": os.path.relpath(out_path, HERE).replace("\\", "/"),
@@ -131,6 +137,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-class", type=int, default=12)
     args = ap.parse_args()
+    if args.per_class < 1:
+        ap.error("--per-class 必须大于零")
 
     all_manifest = {}
     for name, query in QUERIES.items():
