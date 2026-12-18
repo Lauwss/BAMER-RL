@@ -342,7 +342,8 @@ document.addEventListener("keydown", ev => {
 $("head-meta").innerHTML =
   `固定官方图 + 固定状态机 · 全 17 通道 · nearest_top3 探索 · trunk 16（16,517 参数）· 600 步上限 · 10K options`
   + ` · checkpoint: ${DATA.checkpoint.split("/").pop()} · 录制于 ${DATA.generated}`
-  + ` · <a href="train.html">→ 训练过程回放（每个 episode）</a>`;
+  + ` · <a href="train.html">→ 训练过程回放（每个 episode）</a>`
+  + ` · <a href="../recognition/index.html">→ 图像识别演示（屈原/昭君）</a>`;
 renderTabs(); renderEps(); buildNorm(); renderSummary(); goto(0);
 requestAnimationFrame(tick);
 </script>
